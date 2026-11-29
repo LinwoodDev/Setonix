@@ -3,5 +3,6 @@
 * Upgrade to flutter 3.50
 * Keep the latest world changes when saves overlap
 * Fix missing or stale servers in the LAN and public server lists
+* Fix Back navigation, game links, and reopening recent multiplayer games
 
 Read more here: https://linwood.dev/setonix/0.9.3

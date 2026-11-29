@@ -52,9 +52,12 @@ typedef Blocs = (MultiplayerCubit, WorldBloc);
 
 class _GamePageState extends State<GamePage>
     with WidgetsBindingObserver, WindowListener {
-  Future<Blocs>? _bloc;
+  static final _windowCloseListeners = <_GamePageState>{};
+
+  Future<Blocs?>? _bloc;
+  Future<Blocs>? _initializingBlocs;
   Future<void>? _closeFuture;
-  bool _allowPop = false;
+  bool _leaving = false;
   bool _chatOpen = false;
   bool _notesOpen = true;
   BoardGame? _game;
@@ -105,11 +108,12 @@ class _GamePageState extends State<GamePage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (_canInterceptWindowClose) {
+      _windowCloseListeners.add(this);
       windowManager.addListener(this);
       unawaited(windowManager.setPreventClose(true));
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || _leaving) return;
       setState(() {
         // The FutureBuilder subscribes on the next frame. Mark errors handled
         // immediately so an invalid address cannot escape before that frame.
@@ -122,7 +126,7 @@ class _GamePageState extends State<GamePage>
     return _closeFuture ??= () async {
       Blocs? bloc;
       try {
-        bloc = await _bloc;
+        bloc = await _initializingBlocs;
       } catch (_) {
         // Initialization releases its blocs before reporting the error.
         return;
@@ -133,17 +137,34 @@ class _GamePageState extends State<GamePage>
     }();
   }
 
-  Future<void> _releaseWindowCloseInterception() async {
-    if (_canInterceptWindowClose) {
-      await windowManager.setPreventClose(false);
+  Future<bool> _prepareExit() async {
+    if (_leaving) return false;
+    setState(() => _leaving = true);
+    try {
+      await _closeBlocs();
+      return mounted;
+    } catch (error) {
+      _closeFuture = null;
+      if (mounted) {
+        setState(() => _leaving = false);
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+      return false;
     }
   }
 
-  Future<void> _goHome() async {
-    await _closeBlocs();
-    await _releaseWindowCloseInterception();
-    if (!mounted) return;
-    GoRouter.of(context).go('/');
+  Future<void> _goHome() => _leaveGame();
+
+  Future<void> _leaveGame({bool back = false, Object? result}) async {
+    final route = ModalRoute.of(context);
+    if (!await _prepareExit() || !mounted || route?.isCurrent == false) return;
+    final router = GoRouter.of(context);
+    if (back && router.canPop()) {
+      router.pop(result);
+    } else {
+      router.go('/');
+    }
   }
 
   void _openMultiplayer(BuildContext context) {
@@ -177,6 +198,7 @@ class _GamePageState extends State<GamePage>
   }
 
   void _showGameMenu(BuildContext context, BoardGame game) {
+    if (_leaving) return;
     final multiplayer = context.read<MultiplayerCubit>();
     final world = context.read<WorldBloc>();
     showDialog<void>(
@@ -201,14 +223,17 @@ class _GamePageState extends State<GamePage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.detached) {
+      _leaving = true;
       unawaited(_closeBlocs());
     }
   }
 
   @override
   Future<void> onWindowClose() async {
-    await _closeBlocs();
-    await _releaseWindowCloseInterception();
+    if (_windowCloseListeners.lastOrNull != this || !await _prepareExit()) {
+      return;
+    }
+    await windowManager.setPreventClose(false);
     await windowManager.close();
   }
 
@@ -226,17 +251,18 @@ class _GamePageState extends State<GamePage>
       colorScheme: Theme.of(context).colorScheme,
       gameState: address == null ? GameState.play : GameState.configuration,
     );
-    final name = world.state.name;
-    if (name != null) {
-      context.read<SettingsCubit>().addRecentGame(name, uri ?? Uri.file(name));
-    }
+    final settings = context.read<SettingsCubit>();
     try {
       await world.state.assetManager.loadPacks();
       if (uri != null) {
         await world.init(localPlayer: false);
-        unawaited(cubit.connect(uri));
+        if (mounted && !_leaving) unawaited(cubit.connect(uri));
       } else {
         await world.init();
+      }
+      final name = world.state.name;
+      if (name != null && mounted && !_leaving) {
+        unawaited(settings.addRecentGame(name, uri ?? Uri.file(name)));
       }
       return (cubit, world);
     } catch (_) {
@@ -246,18 +272,19 @@ class _GamePageState extends State<GamePage>
     }
   }
 
-  Future<Blocs> _loadTable() async {
-    final address = widget.address;
-    if (address != null) {
-      return _initBloc();
+  Future<Blocs?> _loadTable() async {
+    if (widget.address != null) {
+      return _initializingBlocs = _initBloc();
     }
     final worldSystem = context.read<SetonixFileSystem>().worldSystem;
     final name = widget.name;
     final data =
-        (widget.data ??
-            (name == null ? null : await worldSystem.getFile(name))) ??
-        SetonixData.empty();
-    return _initBloc(data);
+        widget.data ?? (name == null ? null : await worldSystem.getFile(name));
+    if (!mounted || _leaving) return null;
+    if (data == null && name != null) {
+      throw SavedGameNotFound(name);
+    }
+    return _initializingBlocs = _initBloc(data);
   }
 
   @override
@@ -282,30 +309,61 @@ class _GamePageState extends State<GamePage>
     WidgetsBinding.instance.removeObserver(this);
     if (_canInterceptWindowClose) {
       windowManager.removeListener(this);
-      unawaited(windowManager.setPreventClose(false));
+      _windowCloseListeners.remove(this);
+      if (_windowCloseListeners.isEmpty) {
+        unawaited(windowManager.setPreventClose(false));
+      }
     }
     super.dispose();
     _focusNode.dispose();
     unawaited(_closeBlocs());
   }
 
+  Widget _handleBack({required Widget child}) => PopScope<Object?>(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, result) {
+      if (!didPop) unawaited(_leaveGame(back: true, result: result));
+    },
+    child: AbsorbPointer(absorbing: _leaving, child: child),
+  );
+
+  Widget _buildLoading() => _handleBack(
+    child: Scaffold(
+      appBar: AppBar(
+        leading: BackButton(onPressed: () => _leaveGame(back: true)),
+      ),
+      body: const Center(child: CircularProgressIndicator()),
+    ),
+  );
+
+  Widget _buildError({
+    required MultiplayerDisconnectedState state,
+    required VoidCallback onReconnect,
+  }) => _handleBack(
+    child: GameErrorView(
+      state: state,
+      onReconnect: onReconnect,
+      onHome: _goHome,
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<Blocs>(
+    return FutureBuilder<Blocs?>(
       future: _bloc,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return GameErrorView(
+          return _buildError(
             state: MultiplayerDisconnectedState(error: snapshot.error),
             onReconnect: () => setState(() {
               _closeFuture = null;
+              _initializingBlocs = null;
               _bloc = _loadTable()..ignore();
             }),
-            onHome: _goHome,
           );
         }
         if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
+          return _buildLoading();
         }
         final bloc = snapshot.data!;
         return Listener(
@@ -325,14 +383,13 @@ class _GamePageState extends State<GamePage>
               builder: (context, state) {
                 if (state is MultiplayerConnectingState) {
                   _game = null;
-                  return const Center(child: CircularProgressIndicator());
+                  return _buildLoading();
                 }
                 if (state is MultiplayerDisconnectedState) {
                   _game = null;
-                  return GameErrorView(
+                  return _buildError(
                     state: state,
                     onReconnect: () async => (await _bloc)?.$1.reconnect(),
-                    onHome: _goHome,
                   );
                 }
                 late final BoardGame game;
@@ -343,16 +400,7 @@ class _GamePageState extends State<GamePage>
                   onEscape: () => _showGameMenu(context, game),
                   onChat: _toggleChat,
                 );
-                return PopScope(
-                  canPop: _allowPop,
-                  onPopInvokedWithResult: (didPop, result) async {
-                    if (didPop) return;
-                    await _closeBlocs();
-                    await _releaseWindowCloseInterception();
-                    if (!context.mounted) return;
-                    setState(() => _allowPop = true);
-                    Navigator.of(context).pop(result);
-                  },
+                return _handleBack(
                   child: Scaffold(
                     key: _gameScaffoldKey,
                     appBar: WindowTitleBar<SettingsCubit, SetonixSettings>(

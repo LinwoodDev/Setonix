@@ -150,8 +150,10 @@ class SetonixApp extends StatelessWidget {
       GoRoute(
         name: 'game',
         path: '/game/:name',
-        builder: (context, state) =>
-            GamePage(name: state.pathParameters['name']),
+        builder: (context, state) => GamePage(
+          key: ValueKey(state.uri),
+          name: state.pathParameters['name'],
+        ),
       ),
       ShellRoute(
         builder: (context, state, child) => EditorShell(
@@ -174,7 +176,8 @@ class SetonixApp extends StatelessWidget {
         name: 'connect',
         path: '/connect',
         builder: (context, state) => GamePage(
-          address: state.uri.queryParameters['address'],
+          key: ValueKey(state.uri),
+          address: state.uri.queryParameters['address'] ?? '',
           secure:
               bool.tryParse(state.uri.queryParameters['secure'] ?? '') ?? true,
         ),

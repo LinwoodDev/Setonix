@@ -90,13 +90,23 @@ class _RecentHomeViewState extends State<RecentHomeView> {
   }
 
   void _openRecent(BuildContext context, RecentGameEntry entry) {
-    GoRouter.of(context).goNamed(
+    final router = GoRouter.of(context);
+    if (entry.isMultiplayer) {
+      final address = entry.location;
+      final secure = !address.isScheme('ws') && !address.isScheme('http');
+      router.goNamed(
+        'connect',
+        queryParameters: {
+          'address': address.toString(),
+          'secure': secure.toString(),
+        },
+      );
+      return;
+    }
+    router.goNamed(
       'game',
       pathParameters: {
         'name': AssetLocation(path: entry.name).pathWithoutLeadingSlash,
-      },
-      queryParameters: {
-        if (entry.isMultiplayer) 'address': entry.location.toString(),
       },
     );
   }

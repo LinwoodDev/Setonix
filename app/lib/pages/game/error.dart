@@ -11,6 +11,12 @@ import 'package:setonix/services/file_system.dart';
 import 'package:setonix_api/setonix_api.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
+class SavedGameNotFound implements Exception {
+  final String name;
+
+  const SavedGameNotFound(this.name);
+}
+
 class GameErrorView extends StatelessWidget {
   final MultiplayerDisconnectedState state;
   final VoidCallback onReconnect;
@@ -27,9 +33,13 @@ class GameErrorView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final error = state.error;
-    var message = AppLocalizations.of(context).disconnectedMessage;
+    final loc = AppLocalizations.of(context);
+    final savedGameMissing = error is SavedGameNotFound;
+    var message = loc.disconnectedMessage;
     List<Widget> content = [];
-    if (error is FatalServerEventError) {
+    if (error is SavedGameNotFound) {
+      message = loc.savedGameNotFound(error.name);
+    } else if (error is FatalServerEventError) {
       message = switch (error) {
         InvalidPacksError() => AppLocalizations.of(context).invalidPacks,
         AuthenticationOriginError() => AppLocalizations.of(
@@ -114,7 +124,7 @@ class GameErrorView extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      AppLocalizations.of(context).disconnected,
+                      savedGameMissing ? loc.error : loc.disconnected,
                       textAlign: TextAlign.center,
                       style: theme.textTheme.headlineSmall,
                     ),
@@ -131,20 +141,24 @@ class GameErrorView extends StatelessWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        FilledButton(
-                          onPressed: onReconnect,
-                          child: Text(AppLocalizations.of(context).reconnect),
-                        ),
-                        const SizedBox(width: 8),
+                        if (!savedGameMissing) ...[
+                          FilledButton(
+                            onPressed: onReconnect,
+                            child: Text(loc.reconnect),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
                         ElevatedButton(
                           onPressed: onHome,
                           child: Text(AppLocalizations.of(context).home),
                         ),
                       ],
                     ),
-                    if (state.error != null && state.error is! KickMessage) ...[
+                    if (error != null &&
+                        error is! KickMessage &&
+                        !savedGameMissing) ...[
                       const SizedBox(height: 16),
-                      Text(state.error.toString()),
+                      Text(error.toString()),
                     ],
                   ],
                 ),

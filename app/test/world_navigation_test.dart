@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,11 +8,14 @@ import 'package:lw_file_system/lw_file_system.dart';
 import 'package:material_leap/material_leap.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:setonix/bloc/settings.dart';
+import 'package:setonix/main.dart';
+import 'package:setonix/pages/game/page.dart';
 import 'package:setonix/pages/home/create.dart';
 import 'package:setonix/pages/home/header.dart';
 import 'package:setonix/pages/home/play.dart';
 import 'package:setonix/pages/home/recent.dart';
 import 'package:setonix/services/file_system.dart';
+import 'package:setonix/services/network.dart';
 import 'package:setonix/src/generated/i18n/app_localizations.dart';
 import 'package:setonix/widgets/game_mode.dart';
 import 'package:setonix_api/setonix_api.dart';
@@ -20,6 +24,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _DataSystem extends Fake implements TypedKeyFileSystem<SetonixData> {
   final files = <FileSystemFile<SetonixData>>[];
   final savedPath = Completer<String>();
+  final writes = <String>[];
+  Future<SetonixData?> Function(String)? read;
+  Completer<void>? allowWrite;
   SetonixData? savedData;
 
   @override
@@ -30,6 +37,15 @@ class _DataSystem extends Fake implements TypedKeyFileSystem<SetonixData> {
 
   @override
   Stream<List<FileSystemFile<SetonixData>>> fetchFiles() => Stream.value(files);
+
+  @override
+  Future<SetonixData?> getFile(String key) async => await read?.call(key);
+
+  @override
+  Future<void> updateFile(String key, SetonixData data) async {
+    writes.add(key);
+    await allowWrite?.future;
+  }
 
   @override
   Future<String> createFile(String key, SetonixData data) {
@@ -50,6 +66,13 @@ class _FileSystem extends Fake implements SetonixFileSystem {
     bool fetchCore = true,
     bool force = false,
   }) async => [];
+
+  @override
+  Future<SetonixFile> fetchCorePack() async =>
+      SetonixFile(Uint8List(0), 'core');
+
+  @override
+  Future<List<SetonixAccount>> getAccounts([List<String>? names]) async => [];
 }
 
 void main() {
@@ -65,6 +88,164 @@ void main() {
           supportedLocales: AppLocalizations.supportedLocales,
         ),
       );
+
+  Future<Widget> provideGameDependencies(
+    _FileSystem fileSystem,
+    Widget child,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'showIntro': false,
+      'nativeTitleBar': true,
+    });
+    final settings = SettingsCubit(await SharedPreferences.getInstance());
+    final network = NetworkService(settings);
+    addTearDown(settings.close);
+    addTearDown(network.dispose);
+    return RepositoryProvider<SetonixFileSystem>.value(
+      value: fileSystem,
+      child: RepositoryProvider<NetworkService>.value(
+        value: network,
+        child: BlocProvider.value(value: settings, child: child),
+      ),
+    );
+  }
+
+  GoRouter gameRouter() {
+    final router = GoRouter(
+      initialLocation: '/game/Saved',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => const Scaffold(body: Text('Home screen')),
+        ),
+        GoRoute(
+          path: '/game/:name',
+          builder: (_, state) => GamePage(name: state.pathParameters['name']),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    return router;
+  }
+
+  testWidgets('system Back can leave a game while its file is loading', (
+    tester,
+  ) async {
+    final read = Completer<SetonixData?>();
+    final fileSystem = _FileSystem();
+    fileSystem.worldSystem.read = (_) => read.future;
+    final router = gameRouter();
+    await tester.pumpWidget(
+      await provideGameDependencies(fileSystem, app(router, fileSystem)),
+    );
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('Home screen'), findsOneWidget);
+
+    read.complete(SetonixData.empty());
+    await tester.pumpAndSettle();
+    expect(fileSystem.worldSystem.writes, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a missing saved game can be left without recreating it', (
+    tester,
+  ) async {
+    final fileSystem = _FileSystem();
+    final router = gameRouter();
+    await tester.pumpWidget(
+      await provideGameDependencies(fileSystem, app(router, fileSystem)),
+    );
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    expect(
+      find.textContaining('Saved game "Saved" was not found.'),
+      findsOneWidget,
+    );
+
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('Home screen'), findsOneWidget);
+    expect(fileSystem.worldSystem.writes, isEmpty);
+  });
+
+  testWidgets('Back from an open game waits for its save before going Home', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final fileSystem = _FileSystem();
+    fileSystem.worldSystem.read = (_) async =>
+        SetonixData.empty().setMetadata(const FileMetadata(name: 'Open world'));
+    final router = gameRouter();
+    await tester.pumpWidget(
+      await provideGameDependencies(fileSystem, app(router, fileSystem)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Open world'), findsOneWidget);
+
+    final allowWrite = fileSystem.worldSystem.allowWrite = Completer<void>();
+    addTearDown(() {
+      if (!allowWrite.isCompleted) allowWrite.complete();
+    });
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    for (var i = 0; i < 200 && fileSystem.worldSystem.writes.isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(fileSystem.worldSystem.writes, contains('Saved'));
+    expect(router.routeInformationProvider.value.uri.path, '/game/Saved');
+
+    allowWrite.complete();
+    for (
+      var i = 0;
+      i < 200 && find.text('Home screen').evaluate().isEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(find.text('Home screen'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the app switches worlds when the game route changes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final fileSystem = _FileSystem();
+    fileSystem.worldSystem.read = (name) async =>
+        SetonixData.empty().setMetadata(FileMetadata(name: 'World $name'));
+    final setonix = SetonixApp();
+    await tester.pumpWidget(await provideGameDependencies(fileSystem, setonix));
+    final router =
+        tester.widget<MaterialApp>(find.byType(MaterialApp)).routerConfig!
+            as GoRouter;
+    router.go('/game/First');
+    await tester.pumpAndSettle();
+    expect(find.text('World First'), findsOneWidget);
+
+    router.go('/game/Second');
+    await tester.pumpAndSettle();
+    expect(find.text('World Second'), findsOneWidget);
+    expect(find.text('World First'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
 
   for (final customOnly in [false, true]) {
     testWidgets('creation opens the saved path (customOnly: $customOnly)', (
@@ -174,6 +355,44 @@ void main() {
     await tester.pumpWidget(app(reloaded, fileSystem));
     await tester.pumpAndSettle();
     expect(find.text('Opened: Saved game'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('recent multiplayer games reopen their server address', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = SettingsCubit(await SharedPreferences.getInstance());
+    addTearDown(settings.close);
+    final address = Uri.parse('ws://example.com:28006/table');
+    await settings.addRecentGame('Remote table', address);
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => const Scaffold(body: RecentHomeView()),
+        ),
+        GoRoute(
+          name: 'connect',
+          path: '/connect',
+          builder: (_, _) => const Scaffold(),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      BlocProvider.value(value: settings, child: app(router, _FileSystem())),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(GameModeTile));
+    await tester.pumpAndSettle();
+
+    final location = router.routeInformationProvider.value.uri;
+    expect(location.path, '/connect');
+    expect(location.queryParameters, {
+      'address': address.toString(),
+      'secure': 'false',
+    });
     expect(tester.takeException(), isNull);
   });
 
