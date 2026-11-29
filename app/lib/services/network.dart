@@ -37,68 +37,73 @@ class NetworkService {
   }
 
   void dispose() {
+    cancelServerInfo();
     _server?.close();
     unawaited(_discoverySubscription?.cancel());
     unawaited(_servers.close());
   }
 
-  Stream<List<(GameServer, LanProperty?)>> _fetchServers({
-    bool list = true,
-  }) async* {
-    List<(GameServer, LanProperty?)> buildServers([
-      List<(GameServer, LanProperty?)> other = const [],
-    ]) {
-      return [
-        if (list) ...settingsCubit.state.servers.map((e) => (e, null)),
-        ...other,
-      ];
-    }
+  Stream<List<(GameServer, LanProperty?)>> _fetchServers() async* {
+    final networkedServers = <LanGameServer, (DateTime, LanProperty)>{};
+    List<(GameServer, LanProperty?)> buildServers() => [
+      ...settingsCubit.state.servers.map((server) => (server, null)),
+      ...networkedServers.entries.map((entry) => (entry.key, entry.value.$2)),
+    ];
 
     yield buildServers();
-
-    final networkedServers = <String, (DateTime, LanProperty)>{};
-
-    void removeOld() {
-      final now = DateTime.now();
-      networkedServers.removeWhere((key, value) {
-        return now.difference(value.$1) > kTimeoutDelay;
-      });
-    }
-
     final settingsStream = settingsCubit.stream.map((event) => buildServers());
-
-    if (kIsWeb) {
+    final socket = _server;
+    if (socket == null) {
       yield* settingsStream;
       return;
     }
-    final serverStream = _server
-        ?.where((event) => event == RawSocketEvent.read)
-        .map((RawSocketEvent event) {
-          removeOld();
-          final datagram = _server?.receive();
-          if (datagram != null) {
-            final message = String.fromCharCodes(datagram.data);
-            final property = LanPropertyMapper.fromJson(message);
-            networkedServers[datagram.address.address] = (
-              DateTime.now(),
-              property,
-            );
+
+    final serverStream = socket
+        .where((event) => event == RawSocketEvent.read)
+        .map((_) {
+          var changed = false;
+          for (
+            var datagram = socket.receive();
+            datagram != null;
+            datagram = socket.receive()
+          ) {
+            try {
+              final property = LanPropertyMapper.fromJson(
+                _decodeAnnouncement(datagram.data),
+              );
+              if (property.port < 1 || property.port > 65535) continue;
+              final server = LanGameServer(
+                address: '${datagram.address.address}:${property.port}',
+                secure: false,
+              );
+              changed |= networkedServers[server]?.$2 != property;
+              networkedServers[server] = (DateTime.now(), property);
+            } catch (_) {
+              // Ignore unrelated or invalid UDP messages.
+            }
           }
-          return buildServers(
-            networkedServers.entries
-                .map(
-                  (e) => (
-                    LanGameServer(
-                      address: '${e.key}:${e.value.$2.port}',
-                      secure: false,
-                    ),
-                    e.value.$2,
-                  ),
-                )
-                .toList(),
-          );
-        });
-    yield* Rx.merge([?serverStream, settingsStream]);
+          return changed;
+        })
+        .where((changed) => changed)
+        .map((_) => buildServers());
+    final expirationStream = Stream.periodic(kBroadcastDelay)
+        .where((_) {
+          final count = networkedServers.length;
+          final cutoff = DateTime.now().subtract(kTimeoutDelay);
+          networkedServers.removeWhere((_, entry) => !entry.$1.isAfter(cutoff));
+          return networkedServers.length != count;
+        })
+        .map((_) => buildServers());
+    yield* Rx.merge([serverStream, expirationStream, settingsStream]);
+  }
+
+  String _decodeAnnouncement(Uint8List data) {
+    try {
+      return utf8.decode(data);
+    } on FormatException {
+      // Older senders wrote character code units directly into the datagram.
+      return latin1.decode(data);
+    }
   }
 
   (Timer, RawDatagramSocket)? _broadcast;
@@ -106,13 +111,9 @@ class NetworkService {
   Future<void> sendServerInfo(LanProperty property) async {
     if (kIsWeb) return;
     cancelServerInfo();
-    final message = property.toJson();
-    final data = message.codeUnits;
+    final data = utf8.encode(property.toJson());
     final destination = InternetAddress('255.255.255.255');
-    final socket = await RawDatagramSocket.bind(
-      InternetAddress.anyIPv4,
-      kBroadcastPort,
-    );
+    final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
     socket.broadcastEnabled = true;
     _broadcast = (
       Timer.periodic(kBroadcastDelay, (_) {
@@ -241,12 +242,7 @@ class NetworkService {
     property ??= const LanProperty();
     return cached[server] ??
         switch (server) {
-          LanGameServer() => Future.value(
-            GameProperty(
-              description: property.description,
-              hasThumbnail: property.hasThumbnail,
-            ),
-          ),
+          LanGameServer() => Future.value(property),
           ListGameServer() => cached[server] = fetchInfo(
             server.buildAddress(webSockets: false),
           ).onError((_, _) => null),
@@ -265,10 +261,18 @@ class NetworkService {
           headers: {HttpHeaders.contentTypeHeader: 'application/json'},
         );
         if (response.statusCode != HttpStatus.ok) return [];
-        final result = jsonDecode(response.body) as Map;
-        return result['servers']
-            .map<GameServer>((e) => BrowsedGameServerMapper.fromMap(e))
-            .toList();
+        final result = jsonDecode(response.body);
+        if (result is! Map || result['servers'] is! List) return [];
+        final servers = <GameServer>[];
+        for (final entry in result['servers'] as List) {
+          if (entry is! Map<String, dynamic>) continue;
+          try {
+            servers.add(BrowsedGameServerMapper.fromMap(entry));
+          } catch (_) {
+            // Keep the other entries if one server is malformed.
+          }
+        }
+        return servers;
       } catch (_) {
         return [];
       }
@@ -280,7 +284,7 @@ class NetworkService {
       for (final server in servers) {
         returned.putIfAbsent(server, () => const GameProperty());
       }
-      yield returned;
+      yield Map.unmodifiable(returned);
       for (final server in servers) {
         try {
           returned[server] = await _fetchServer(
@@ -291,7 +295,7 @@ class NetworkService {
         } catch (_) {
           returned[server] = null;
         }
-        yield returned;
+        yield Map.unmodifiable(returned);
       }
     }
 
@@ -305,17 +309,17 @@ class NetworkService {
   }) async* {
     Map<GameServer, Future<GameProperty?>> cached = {};
     final returned = <GameServer, GameProperty?>{};
-    yield returned;
-    fetchLocal() async* {
+    yield const {};
+    Stream<Map<GameServer, GameProperty?>> fetchLocal() async* {
       await for (final event in _servers) {
         returned.removeWhere(
           (key, value) =>
               key is! BrowsedGameServer && !event.any((e) => e.$1 == key),
         );
         for (final (server, _) in event) {
-          returned[server] = const GameProperty();
+          returned.putIfAbsent(server, () => const GameProperty());
         }
-        yield returned;
+        yield Map.unmodifiable(returned);
 
         if (event.isEmpty) {
           continue;
@@ -327,7 +331,7 @@ class NetworkService {
           } catch (_) {
             returned[e.$1] = null;
           }
-          yield returned;
+          yield Map.unmodifiable(returned);
         }
       }
     }

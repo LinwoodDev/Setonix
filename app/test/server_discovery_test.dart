@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -18,6 +19,88 @@ class _Network extends NetworkService {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('LAN servers on one host survive settings changes and expire', () async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = SettingsCubit(await SharedPreferences.getInstance());
+    final network = _Network(settings);
+    final sender = await RawDatagramSocket.bind(
+      InternetAddress.loopbackIPv4,
+      0,
+    );
+    addTearDown(() async {
+      sender.close();
+      network.dispose();
+      await settings.close();
+    });
+    await network.init();
+
+    final first = LanGameServer(address: '127.0.0.1:28101', secure: false);
+    final second = LanGameServer(address: '127.0.0.1:28102', secure: false);
+    final saved = ListGameServer(address: 'saved.example.com');
+    final updates = network.fetchServersWithProperties(browsable: false);
+
+    final discovered = updates
+        .firstWhere((servers) => servers[second]?.description == 'Second')
+        .timeout(const Duration(seconds: 2));
+    for (final port in [28101, 28102]) {
+      final property = LanProperty(
+        port: port,
+        description: port == 28101 ? 'Café 🎲' : 'Second',
+        currentPlayers: 2,
+      );
+      sender.send(
+        utf8.encode(property.toJson()),
+        InternetAddress.loopbackIPv4,
+        kBroadcastPort,
+      );
+    }
+    final found = await discovered;
+    expect(found[first]?.description, 'Café 🎲');
+    expect(found[first]?.currentPlayers, 2);
+
+    final settingsChanged = network
+        .fetchServersWithProperties(browsable: false)
+        .firstWhere((servers) => servers.containsKey(saved));
+    await settings.addServer(saved);
+    expect((await settingsChanged).keys, containsAll([first, second, saved]));
+
+    final expired = await network
+        .fetchServersWithProperties(browsable: false)
+        .firstWhere(
+          (servers) => servers.length == 1 && servers.containsKey(saved),
+        )
+        .timeout(kTimeoutDelay + const Duration(seconds: 2));
+    expect(expired.keys, [saved]);
+    expect(found.keys, containsAll([first, second]));
+  });
+
+  test('a bad directory entry does not hide the valid entries', () async {
+    final public = BrowsedGameServer(address: 'public.example.com');
+    SharedPreferences.setMockInitialValues({
+      'serverList': ['https://lists.example.com/servers.json'],
+    });
+    final settings = SettingsCubit(await SharedPreferences.getInstance());
+    final network = _Network(settings);
+    addTearDown(() async {
+      network.dispose();
+      await settings.close();
+    });
+
+    final result = await http.runWithClient(
+      () => network.fetchServersWithProperties(local: false).toList(),
+      () => MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'servers': [42, public.toMap()],
+          }),
+          200,
+        ),
+      ),
+    );
+    expect(result.first, isEmpty);
+    expect(result.last.keys, [public]);
+  });
 
   test('local settings changes preserve public server listings', () async {
     final original = ListGameServer(address: 'original.example.com');

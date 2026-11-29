@@ -79,18 +79,17 @@ class _WorldServerInterfaceImpl implements ServerInterface {
   String getScriptState(String plugin) => bloc._scriptStates[plugin] ?? '{}';
 
   @override
-  void setScriptState(String plugin, String state) {
-    bloc._scriptStates[plugin] = state;
-    if (!bloc._isSaving) {
-      unawaited(bloc.save(collectScriptState: false));
-    }
-  }
+  void setScriptState(String plugin, String state) =>
+      bloc._setScriptState(plugin, state);
 }
 
 class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
   late final PluginSystem pluginSystem;
   late final Map<String, String> _scriptStates;
-  bool _isSaving = false;
+  Future<void>? _saveFuture;
+  // Null means there is no pending write.
+  bool? _pendingScriptCollection;
+  bool _collectingScriptState = false;
   bool _remoteEvent = false;
   WorldBloc({
     required MultiplayerCubit multiplayer,
@@ -222,22 +221,40 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
     }
   }
 
-  Future<void> save({bool collectScriptState = true}) async {
-    if (_isSaving) return;
-    _isSaving = true;
+  void _setScriptState(String plugin, String scriptState) {
+    _scriptStates[plugin] = scriptState;
+    if (!_collectingScriptState) {
+      unawaited(save(collectScriptState: false).catchError(addError));
+    }
+  }
+
+  Future<void> save({bool collectScriptState = true}) {
+    _pendingScriptCollection =
+        collectScriptState || _pendingScriptCollection == true;
+    return _saveFuture ??= Future<void>.microtask(_savePending);
+  }
+
+  Future<void> _savePending() async {
     try {
-      if (collectScriptState) {
-        await pluginSystem.collectState();
+      while (_pendingScriptCollection != null) {
+        final collectScriptState = _pendingScriptCollection!;
+        _pendingScriptCollection = null;
+        if (collectScriptState) {
+          _collectingScriptState = true;
+          try {
+            await pluginSystem.collectState();
+          } finally {
+            _collectingScriptState = false;
+          }
+        }
+        final world = state.world;
+        final name = world.name;
+        if (name == null) continue;
+        final data = await compute(_saveState, (world, Map.of(_scriptStates)));
+        await state.fileSystem.worldSystem.updateFile(name, data);
       }
-      final data = await compute(_saveState, (
-        state.world,
-        Map.of(_scriptStates),
-      ));
-      final name = state.world.name;
-      if (name == null) return;
-      return await state.fileSystem.worldSystem.updateFile(name, data);
     } finally {
-      _isSaving = false;
+      _saveFuture = null;
     }
   }
 

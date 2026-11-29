@@ -9,7 +9,6 @@ import 'package:setonix/bloc/settings.dart';
 import 'package:setonix/services/network.dart';
 import 'package:setonix/widgets/search.dart';
 import 'package:setonix_api/setonix_api.dart';
-import 'package:rxdart/rxdart.dart';
 
 void _connect(
   BuildContext context,
@@ -182,12 +181,10 @@ class _ServersViewState extends State<ServersView> {
 
   void _buildServersStream([SetonixSettings? settings]) {
     settings ??= context.read<SettingsCubit>().state;
-    _servers = ValueConnectableStream(
-      context.read<NetworkService>().fetchServersWithProperties(
-        browsable: settings.showConnectBrowse,
-        local: settings.showConnectYour,
-      ),
-    ).autoConnect();
+    _servers = context.read<NetworkService>().fetchServersWithProperties(
+      browsable: settings.showConnectBrowse,
+      local: settings.showConnectYour,
+    );
   }
 
   void _refreshServers(SetonixSettings settings) {

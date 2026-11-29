@@ -1,5 +1,7 @@
 * Fix Lua plugins failing to load on Android because the shared C++ runtime was missing
 * Fix advanced options text alignment in the pause menu
 * Upgrade to flutter 3.50
+* Keep the latest world changes when saves overlap
+* Fix missing or stale servers in the LAN and public server lists
 
 Read more here: https://linwood.dev/setonix/0.9.3

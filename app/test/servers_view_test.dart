@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _Network extends NetworkService {
   final List<GameServer> discovered;
+  int activeStreams = 0;
 
   _Network(super.settingsCubit, this.discovered);
 
@@ -18,13 +19,22 @@ class _Network extends NetworkService {
   Stream<Map<GameServer, GameProperty?>> fetchServersWithProperties({
     bool browsable = true,
     bool local = true,
-  }) async* {
+  }) {
     Map<GameServer, GameProperty?> servers() => {
       for (final server in [...discovered, ...settingsCubit.state.servers])
         server: const GameProperty(),
     };
-    yield servers();
-    yield* settingsCubit.stream.map((_) => servers());
+    return Stream.multi((controller) {
+      activeStreams++;
+      controller.add(servers());
+      final subscription = settingsCubit.stream.listen((_) {
+        controller.add(servers());
+      }, onDone: controller.close);
+      controller.onCancel = () {
+        activeStreams--;
+        return subscription.cancel();
+      };
+    });
   }
 }
 
@@ -41,7 +51,7 @@ void main() {
   });
   tearDown(() => settings.close());
 
-  Future<void> openServers(
+  Future<_Network> openServers(
     WidgetTester tester, {
     List<GameServer> discovered = const [],
     bool mobile = false,
@@ -50,11 +60,12 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    final network = _Network(settings, discovered);
     await tester.pumpWidget(
       BlocProvider.value(
         value: settings,
         child: RepositoryProvider<NetworkService>.value(
-          value: _Network(settings, discovered),
+          value: network,
           child: MaterialApp(
             localizationsDelegates: const [
               ...AppLocalizations.localizationsDelegates,
@@ -67,7 +78,21 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    return network;
   }
+
+  testWidgets('the server view cancels discovery on refresh and close', (
+    tester,
+  ) async {
+    final network = await openServers(tester);
+    expect(network.activeStreams, 1);
+    await settings.changeShowConnectBrowse(true);
+    await tester.pumpAndSettle();
+    expect(network.activeStreams, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    expect(network.activeStreams, 0);
+  });
 
   testWidgets('editing a search result updates the correct saved server', (
     tester,
