@@ -3,9 +3,10 @@ import 'dart:math' as math;
 
 import 'package:flame/components.dart';
 import 'package:flame/events.dart';
+import 'package:flame/extensions.dart' show OffsetExtension;
 import 'package:flame/game.dart';
 import 'package:flame_bloc/flame_bloc.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:setonix/bloc/settings.dart';
@@ -20,7 +21,12 @@ import 'package:setonix/helpers/vector.dart';
 import 'package:setonix_api/setonix_api.dart';
 
 class BoardGame extends FlameGame
-    with ScrollCallbacks, KeyboardEvents, HasCollisionDetection, ScaleDetector {
+    with
+        ScrollCallbacks,
+        KeyboardEvents,
+        HasCollisionDetection,
+        DragCallbacks,
+        ScaleCallbacks {
   final VoidCallback onEscape;
   final VoidCallback onChat;
   final ContextMenuController contextMenuController;
@@ -30,8 +36,12 @@ class BoardGame extends FlameGame
   final WorldBloc bloc;
   final SettingsCubit settingsCubit;
 
-  bool _isShifting = false;
-  bool get isShifting => _isShifting;
+  static const _minZoom = 0.4;
+  static const _maxZoom = 2.0;
+  final _touchPointers = <int>{};
+  bool _multiTouchGesture = false;
+  bool get isMultiTouchGesture => _multiTouchGesture;
+  bool get isZoomModifierPressed => HardwareKeyboard.instance.isControlPressed;
 
   BoardGame({
     required this.bloc,
@@ -56,14 +66,14 @@ class BoardGame extends FlameGame
             listenWhen: (previousState, newState) =>
                 previousState.zoom != newState.zoom,
             onNewState: (state) {
-              camera.viewfinder.zoom = state.zoom.clamp(0.4, 2.0);
+              camera.viewfinder.zoom = state.zoom.clamp(_minZoom, _maxZoom);
             },
           ),
         ],
       ),
     );
     provider.addAll([camera, world]);
-    camera.viewfinder.zoom = settingsCubit.state.zoom;
+    camera.viewfinder.zoom = settingsCubit.state.zoom.clamp(_minZoom, _maxZoom);
     // These UI sprites are drawn locally so board loading does not depend on
     // image files that are absent from the application bundle.
     selectionSprite = await _createUiSprite(selection: true);
@@ -91,64 +101,154 @@ class BoardGame extends FlameGame
         .languageCode;
   }
 
-  static const zoomPerScrollUnit = 0.02;
+  Widget listenForPointerInput(Widget child) => Listener(
+    onPointerDown: (event) {
+      if (event.kind != PointerDeviceKind.touch) return;
+      _touchPointers.add(event.pointer);
+      if (_touchPointers.length > 1) _multiTouchGesture = true;
+    },
+    onPointerUp: _endTouch,
+    onPointerCancel: _endTouch,
+    onPointerPanZoomStart: _startTrackpadGesture,
+    onPointerPanZoomUpdate: _updateTrackpadGesture,
+    onPointerPanZoomEnd: _endTrackpadGesture,
+    // Flutter web emits scale signals for Ctrl-wheel and trackpad pinches.
+    onPointerSignal: (event) {
+      if (!isLoaded || event is! PointerScaleEvent) return;
+      final point = event.localPosition.toVector2();
+      _zoomAt(point, math.pow(event.scale, 0.4).toDouble());
+    },
+    child: child,
+  );
 
-  double _startZoom = 1.0;
-  Vector2 _startPosition = Vector2.zero();
-  bool _scaleStartedOnHand = false;
-
-  @override
-  void onScaleStart(ScaleStartInfo info) {
-    _startZoom = camera.viewfinder.zoom;
-    _startPosition = info.eventPosition.global;
-    _scaleStartedOnHand =
-        _hand.isShowing && _hand.containsPoint(info.eventPosition.widget);
-  }
-
-  @override
-  void onScaleUpdate(ScaleUpdateInfo info) {
-    if (_scaleStartedOnHand) {
-      if (info.pointerCount == 1) {
-        _hand.dragScroll(info.delta.global.x);
-      }
+  void _endTouch(PointerEvent event) {
+    if (!_touchPointers.remove(event.pointer) || _touchPointers.isNotEmpty) {
       return;
     }
+    // The drag dispatcher sees the final pointer-up after this listener.
+    scheduleMicrotask(() {
+      if (_touchPointers.isEmpty) _multiTouchGesture = false;
+    });
+  }
+
+  bool _isOverHand(Vector2 point) =>
+      _hand.isMounted &&
+      _hand.isShowing &&
+      _hand.containsPoint(camera.viewport.globalToLocal(point));
+
+  void _moveFocalPoint(Vector2 from, Vector2 to, double zoom) {
+    camera.stop();
+    final anchor = camera.globalToLocal(from);
+    camera.viewfinder.zoom = zoom.clamp(_minZoom, _maxZoom);
+    camera.viewfinder.position += anchor - camera.globalToLocal(to);
+  }
+
+  void _zoomAt(Vector2 point, double factor) {
+    _moveFocalPoint(point, point, camera.viewfinder.zoom * factor);
+    _persistZoom();
+  }
+
+  void _persistZoom() {
     final zoom = camera.viewfinder.zoom;
-    final delta = (info.delta.global..negate()) / zoom;
-
-    if (info.scale.global.x == 0 || info.scale.global.x == 1.0) {
-      camera.moveBy(delta);
-      return;
+    if (zoom != settingsCubit.state.zoom) {
+      unawaited(settingsCubit.resetZoom(zoom));
     }
-
-    final newZoom = (_startZoom * info.scale.global.x).clamp(0.4, 2.0);
-    final oldZoom = camera.viewfinder.zoom.clamp(0.4, 2.0);
-    camera.viewfinder.zoom = newZoom;
-    // Zoom inside towards the focal point
-    final screenCenter = camera.viewport.size / 2;
-    final zoomDelta = newZoom - oldZoom;
-    if (((4.0 - newZoom) < precisionErrorTolerance &&
-            (4.0 - oldZoom) < precisionErrorTolerance) ||
-        ((0.4 - newZoom) < precisionErrorTolerance &&
-            (0.4 - oldZoom) < precisionErrorTolerance)) {
-      return;
-    }
-    final focalPoint = info.eventPosition.global - screenCenter;
-    final focalDelta = (focalPoint - _startPosition) / newZoom;
-    camera.moveBy(focalDelta * (zoomDelta / newZoom) + delta);
   }
 
   @override
-  void onScaleEnd(ScaleEndInfo info) {
-    _scaleStartedOnHand = false;
-    settingsCubit.resetZoom(camera.viewfinder.zoom);
+  void onDragUpdate(DragUpdateEvent event) {
+    if (_touchPointers.length > 1 || isScaling) return;
+    _moveFocalPoint(
+      event.canvasStartPosition,
+      event.canvasEndPosition,
+      camera.viewfinder.zoom,
+    );
+  }
+
+  double _scaleStartZoom = 1;
+  Vector2? _scaleFocalPoint;
+  int? _scalePointerCount;
+
+  @override
+  void onScaleStart(ScaleStartEvent event) {
+    super.onScaleStart(event);
+    _scalePointerCount = null;
+    if (!_isOverHand(event.canvasPosition)) {
+      _scaleStartZoom = camera.viewfinder.zoom;
+      _scaleFocalPoint = event.canvasPosition;
+    }
+  }
+
+  @override
+  void onScaleUpdate(ScaleUpdateEvent event) {
+    final previous = _scaleFocalPoint;
+    if (previous == null || event.scale <= 0) return;
+    final focalPoint = event.canvasStartPosition;
+    final previousCount = _scalePointerCount;
+    _scaleFocalPoint = focalPoint;
+    _scalePointerCount = event.pointerCount;
+    if (previousCount != null && previousCount != event.pointerCount) {
+      _scaleStartZoom = camera.viewfinder.zoom / event.scale;
+      return;
+    }
+    _moveFocalPoint(previous, focalPoint, _scaleStartZoom * event.scale);
+  }
+
+  @override
+  void onScaleEnd(ScaleEndEvent event) {
+    super.onScaleEnd(event);
+    _scaleFocalPoint = null;
+    _persistZoom();
+  }
+
+  (double, bool)? _trackpadGesture;
+
+  void _startTrackpadGesture(PointerPanZoomStartEvent event) {
+    if (!isLoaded) return;
+    _trackpadGesture = (
+      camera.viewfinder.zoom,
+      _isOverHand(event.localPosition.toVector2()),
+    );
+  }
+
+  void _updateTrackpadGesture(PointerPanZoomUpdateEvent event) {
+    final gesture = _trackpadGesture;
+    if (gesture == null) return;
+    final (zoom, overHand) = gesture;
+    if (overHand) {
+      _hand.dragScroll(event.localPanDelta.dx);
+      return;
+    }
+    final focalPoint = event.position + event.pan;
+    _moveFocalPoint(
+      convertGlobalToLocalCoordinate((focalPoint - event.panDelta).toVector2()),
+      convertGlobalToLocalCoordinate(focalPoint.toVector2()),
+      zoom * event.scale,
+    );
+  }
+
+  void _endTrackpadGesture(PointerPanZoomEndEvent event) {
+    if (_trackpadGesture == null) return;
+    _trackpadGesture = null;
+    _persistZoom();
   }
 
   @override
   void onScroll(ScrollEvent event) {
-    camera.viewfinder.zoom =
-        (camera.viewfinder.zoom + event.scrollDelta.y.sign * zoomPerScrollUnit)
-            .clamp(0.4, 2.0);
+    if (isZoomModifierPressed) {
+      _zoomAt(event.canvasPosition, math.exp(-event.scrollDelta.y / 500));
+      return;
+    }
+    final delta = event.scrollDelta;
+    final pan = HardwareKeyboard.instance.isShiftPressed
+        ? Vector2(delta.y, delta.x)
+        : delta;
+    final sensitivity = settingsCubit.state.scrollSensitivity.clamp(0.1, 10);
+    _moveFocalPoint(
+      pan * (sensitivity / 4),
+      Vector2.zero(),
+      camera.viewfinder.zoom,
+    );
   }
 
   Vector2 _currentCameraVelocity = Vector2.zero();
@@ -170,7 +270,8 @@ class BoardGame extends FlameGame
   void update(double dt) {
     if (!_currentCameraVelocity.isZero()) {
       final zoom = camera.viewfinder.zoom;
-      camera.moveBy(_currentCameraVelocity * dt * 500 / zoom);
+      camera.stop();
+      camera.viewfinder.position += _currentCameraVelocity * dt * 500 / zoom;
     }
     super.update(dt);
     final bounds = boardBounds;
@@ -209,10 +310,6 @@ class BoardGame extends FlameGame
         handled = true;
       case LogicalKeyboardKey.keyT:
         if (event is KeyDownEvent) onChat();
-        handled = true;
-      case LogicalKeyboardKey.shiftLeft:
-        if (event is KeyDownEvent) _isShifting = true;
-        if (event is KeyUpEvent) _isShifting = false;
         handled = true;
       case LogicalKeyboardKey.keyW:
       case LogicalKeyboardKey.keyS:

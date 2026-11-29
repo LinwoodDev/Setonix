@@ -57,7 +57,9 @@ class _GamePageState extends State<GamePage>
   Future<Blocs?>? _bloc;
   Future<Blocs>? _initializingBlocs;
   Future<void>? _closeFuture;
+  Future<bool>? _exitFuture;
   bool _leaving = false;
+  bool _windowCloseRequested = false;
   bool _chatOpen = false;
   bool _notesOpen = true;
   BoardGame? _game;
@@ -137,28 +139,38 @@ class _GamePageState extends State<GamePage>
     }();
   }
 
-  Future<bool> _prepareExit() async {
-    if (_leaving) return false;
+  Future<bool> _prepareExit() {
+    // Back and the native Close button can request exit during the same save.
+    if (_exitFuture case final pending?) return pending;
     setState(() => _leaving = true);
-    try {
-      await _closeBlocs();
-      return mounted;
-    } catch (error) {
-      _closeFuture = null;
-      if (mounted) {
-        setState(() => _leaving = false);
-        ScaffoldMessenger.maybeOf(context)
-            ?.showSnackBar(SnackBar(content: Text(error.toString())));
+    return _exitFuture = () async {
+      try {
+        await _closeBlocs();
+        return mounted;
+      } catch (error) {
+        _closeFuture = null;
+        _exitFuture = null;
+        if (mounted) {
+          setState(() => _leaving = false);
+          ScaffoldMessenger.maybeOf(context)
+              ?.showSnackBar(SnackBar(content: Text(error.toString())));
+        }
+        return false;
       }
-      return false;
-    }
+    }();
   }
 
   Future<void> _goHome() => _leaveGame();
 
   Future<void> _leaveGame({bool back = false, Object? result}) async {
+    if (_leaving) return;
     final route = ModalRoute.of(context);
-    if (!await _prepareExit() || !mounted || route?.isCurrent == false) return;
+    if (!await _prepareExit() ||
+        !mounted ||
+        _windowCloseRequested ||
+        route?.isCurrent == false) {
+      return;
+    }
     final router = GoRouter.of(context);
     if (back && router.canPop()) {
       router.pop(result);
@@ -230,7 +242,12 @@ class _GamePageState extends State<GamePage>
 
   @override
   Future<void> onWindowClose() async {
-    if (_windowCloseListeners.lastOrNull != this || !await _prepareExit()) {
+    if (_windowCloseListeners.lastOrNull != this || _windowCloseRequested) {
+      return;
+    }
+    _windowCloseRequested = true;
+    if (!await _prepareExit()) {
+      _windowCloseRequested = false;
       return;
     }
     await windowManager.setPreventClose(false);
@@ -516,19 +533,21 @@ class _GamePageState extends State<GamePage>
                                         ],
                                       )
                                     else
-                                      GameWidget(
-                                        game: game,
-                                        focusNode: _focusNode,
-                                        initialActiveOverlays: [
-                                          'dialogs',
-                                          'filter',
-                                        ],
-                                        overlayBuilderMap: {
-                                          'dialogs': (context, game) =>
-                                              GameDialogOverlay(),
-                                          'filter': (context, game) =>
-                                              GameFilterView(),
-                                        },
+                                      game.listenForPointerInput(
+                                        GameWidget(
+                                          game: game,
+                                          focusNode: _focusNode,
+                                          initialActiveOverlays: [
+                                            'dialogs',
+                                            'filter',
+                                          ],
+                                          overlayBuilderMap: {
+                                            'dialogs': (context, game) =>
+                                                GameDialogOverlay(),
+                                            'filter': (context, game) =>
+                                                GameFilterView(),
+                                          },
+                                        ),
                                       ),
                                     if (state.world.gameState !=
                                         GameState.configuration)

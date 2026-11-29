@@ -30,14 +30,12 @@ class GameCell extends PositionComponent
         HasGameReference<BoardGame>,
         HoverCallbacks,
         TapCallbacks,
-        DragCallbacks,
         DoubleTapCallbacks,
         SecondaryTapCallbacks,
         DetailsTapCallbacks,
         CollisionCallbacks,
         HandItemDropZone,
-        FlameBlocListenable<WorldBloc, ClientWorldState>,
-        ScrollCallbacks {
+        FlameBlocListenable<WorldBloc, ClientWorldState> {
   late final NineTileBoxComponent _selectionComponent;
   TextElementComponent? _waypointComponent;
   late final BoardGrid grid;
@@ -500,15 +498,6 @@ class GameCell extends PositionComponent
     }
   }
 
-  @override
-  void onDragUpdate(DragUpdateEvent event) {
-    super.onDragUpdate(event);
-    final delta = event.canvasDelta
-      ..negate()
-      ..divide(Vector2.all(game.camera.viewfinder.zoom));
-    game.camera.moveBy(delta);
-  }
-
   bool anyRollable(ClientWorldState state) {
     final assetManager = state.assetManager;
     final global = toGlobalDefinition(state);
@@ -688,15 +677,6 @@ class GameCell extends PositionComponent
             ),
           ),
     );
-  }
-
-  @override
-  void onScroll(ScrollEvent event) {
-    var delta = event.scrollDelta.clone()..divide(Vector2.all(4));
-    if (game.isShifting) {
-      delta = Vector2(delta.y, delta.x);
-    }
-    game.camera.moveBy(delta / game.settingsCubit.state.scrollSensitivity);
   }
 }
 

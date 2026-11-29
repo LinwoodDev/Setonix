@@ -29,7 +29,7 @@ import 'bloc/settings.dart';
 import 'pages/settings/home.dart';
 
 import 'setup.dart'
-    if (dart.library.html) 'setup_web.dart'
+    if (dart.library.js_interop) 'setup_web.dart'
     if (dart.library.io) 'setup_io.dart';
 
 String? dataPath;
@@ -51,7 +51,10 @@ Future<void> main(List<String> args) async {
   await setup(settingsCubit);
 
   try {
-    await initPluginSystem();
+    final initialization = initPluginSystem();
+    await (kIsWeb
+        ? initialization.timeout(const Duration(seconds: 5))
+        : initialization);
   } catch (e) {
     if (kDebugMode) {
       print('Error initializing plugin system: $e');

@@ -5,7 +5,7 @@ description: Navigate the board, place pieces, handle cards, roll dice, and arra
 
 ## Move around
 
-Drag an empty part of the table to pan. Pinch to zoom on touch devices, or open **Game menu → Zoom** to set the zoom level. Mouse scrolling moves the camera; hold **Left Shift** to swap the scroll axes. Adjust scrolling under **Settings → Inputs**.
+Drag the table or scroll to pan. Hold **Shift** to swap the scroll axes, or hold **Ctrl** while scrolling to zoom around the pointer. Pinch on a touchscreen or trackpad to zoom around the gesture's center. You can also set the zoom level under **Game menu → Zoom** and adjust scroll sensitivity under **Settings → Inputs**.
 
 | Key | Action while the board has focus |
 | --- | --- |

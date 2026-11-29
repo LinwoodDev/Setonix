@@ -155,9 +155,10 @@ class SetonixSettings with SetonixSettingsMappable implements LeapSettings {
             .toList() ??
         [],
     highContrast: prefs.getBool('highContrast') ?? false,
-    zoom: prefs.getDouble('zoom') ?? 1,
+    zoom: (prefs.get('zoom') as num?)?.toDouble() ?? 1,
     swamps: prefs.getStringList('swamps') ?? [],
-    scrollSensitivity: prefs.getDouble('scrollSensitivity') ?? 1,
+    scrollSensitivity:
+        (prefs.get('scrollSensitivity') as num?)?.toDouble() ?? 1,
     stackedCards: prefs.getBool('stackedCards') ?? true,
     density: ThemeDensity.values.byName(
       prefs.getString('density') ?? ThemeDensity.system.name,

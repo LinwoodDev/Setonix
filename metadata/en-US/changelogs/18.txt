@@ -4,5 +4,7 @@
 * Keep the latest world changes when saves overlap
 * Fix missing or stale servers in the LAN and public server lists
 * Fix Back navigation, game links, and reopening recent multiplayer games
+* Fix board panning, pinch zoom, Ctrl-scroll, and web startup
+* Fix desktop window closing while a game is saving
 
 Read more here: https://linwood.dev/setonix/0.9.3

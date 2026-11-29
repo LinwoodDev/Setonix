@@ -1,6 +1,8 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -242,6 +244,67 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('World Second'), findsOneWidget);
     expect(find.text('World First'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('desktop Close takes priority while Back is saving the game', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    const channel = MethodChannel('window_manager');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    final fileSystem = _FileSystem();
+    fileSystem.worldSystem.read = (_) async =>
+        SetonixData.empty().setMetadata(const FileMetadata(name: 'Open world'));
+    final router = gameRouter();
+    await tester.pumpWidget(
+      await provideGameDependencies(fileSystem, app(router, fileSystem)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Open world'), findsOneWidget);
+
+    final allowWrite = fileSystem.worldSystem.allowWrite = Completer<void>();
+    addTearDown(() {
+      if (!allowWrite.isCompleted) allowWrite.complete();
+    });
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await tester.pump();
+    await messenger.handlePlatformMessage(
+      channel.name,
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('onEvent', {'eventName': 'close'}),
+      ),
+      (_) {},
+    );
+    expect(calls.where((call) => call.method == 'close'), isEmpty);
+
+    allowWrite.complete();
+    for (
+      var i = 0;
+      i < 200 &&
+          calls.every((call) => call.method != 'close') &&
+          router.routeInformationProvider.value.uri.path != '/';
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(calls.where((call) => call.method == 'close'), hasLength(1));
+    expect(router.routeInformationProvider.value.uri.path, '/game/Saved');
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
     expect(tester.takeException(), isNull);

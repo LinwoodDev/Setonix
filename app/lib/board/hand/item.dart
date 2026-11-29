@@ -397,6 +397,7 @@ abstract class HandItem<T> extends PositionComponent
   @override
   void onDragStart(DragStartEvent event) {
     super.onDragStart(event);
+    if (game.isMultiTouchGesture) return;
     game.world.add(
       _cursorHitbox = HandItemDragCursorHitbox(
         item: this,
@@ -409,6 +410,11 @@ abstract class HandItem<T> extends PositionComponent
   @override
   void onDragUpdate(DragUpdateEvent event) {
     super.onDragUpdate(event);
+    if (game.isMultiTouchGesture) {
+      _resetPosition();
+      return;
+    }
+    if (_cursorHitbox == null) return;
     final cursorPosition = absoluteToLocal(event.canvasEndPosition);
     if (!_shouldMoveWithoutLongPress) {
       if (isLongPressCandidate) {
@@ -456,7 +462,7 @@ abstract class HandItem<T> extends PositionComponent
 
   @override
   void onDragEnd(DragEndEvent event) {
-    if (_isMovingItem) {
+    if (_isMovingItem && !game.isMultiTouchGesture) {
       final zone = game
           .componentsAtPoint(_last)
           .whereType<HandItemDropZone>()

@@ -305,15 +305,13 @@ class GameHand extends CustomPainterComponent
         ..continuePropagation = true;
       return;
     }
-    dragScroll(event.localDelta.x);
+    if (!game.isMultiTouchGesture) dragScroll(event.canvasDelta.x);
   }
 
   @override
   void onScroll(ScrollEvent event) {
-    if (!isShowing) {
-      event.continuePropagation = true;
-      return;
-    }
+    if (!isShowing || game.isZoomModifierPressed) return;
+    event.continuePropagation = false;
     var delta = event.scrollDelta.x;
     if (delta == 0) {
       delta = event.scrollDelta.y;
