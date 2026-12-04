@@ -5,7 +5,7 @@ import linwoodStarlight from "@linwooddev/starlight-style";
 import react from "@astrojs/react";
 import remarkHeadingID from "remark-heading-id";
 import remarkGemoji from "remark-gemoji";
-import AstroPWA from "@vite-pwa/astro";
+import { AstroPWAIntegration } from "@vite-pwa/astro";
 import manifest from "./webmanifest.json";
 
 // https://astro.build/config
@@ -227,11 +227,13 @@ export default defineConfig({
         },
       ],
     }),
-    AstroPWA({
-      workbox: {
+    AstroPWAIntegration({
+      // The PNG glob below already includes all manifest icons.
+      includeManifestIcons: false,
+      generateSW: {
         skipWaiting: true,
         clientsClaim: true,
-        navigateFallback: "/404.html",
+        navigateFallback: "/404",
         ignoreURLParametersMatching: [/./],
         globPatterns: [
           "**/*.{html,js,css,png,svg,json,ttf,pf_fragment,pf_index,pf_meta,pagefind,wasm}",
