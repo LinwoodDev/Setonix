@@ -20,20 +20,21 @@
     "@phosphor-icons/react": "^2.1.10",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "astro": "^7.4.13",
+    "astro": "^7.4.14",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "remark-gemoji": "^8.0.0",
     "remark-heading-id": "^1.0.1",
     "typescript": "^6.0.3"
   },
-  "packageManager": "pnpm@12.23.0",
+  "packageManager": "pnpm@12.26.0",
   "devDependencies": {
-    "@vite-pwa/astro": "github:CodeDoctorDE/vite-pwa-astro#a54ef9843b39b34820300a0bd5d08879563f6f04",
+    "@unplugin-pwa/core": "^0.0.10",
+    "@unplugin-pwa/vite": "^0.0.10",
+    "@vite-pwa/astro": "^2.0.5",
+    "@vite-pwa/workbox-window": "^8.0.15",
+    "magicast": "^0.5.5",
     "sass": "^1.108.2",
-    "sharp": "^0.35.5",
-    "vite-plugin-pwa": "^2.0.0",
-    "workbox-build": "^7.4.1",
-    "workbox-window": "^7.4.1"
+    "sharp": "^0.35.6"
   }
 }
