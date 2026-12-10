@@ -27,8 +27,13 @@ class GameNoteContent extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => MarkdownBlock(
+  Widget build(BuildContext context) =>
+      SelectionArea(child: _markdown(context));
+
+  Widget _markdown(BuildContext context) => MarkdownBlock(
     data: content,
+    // Use the app's Material selection and localizations instead.
+    selectable: false,
     config: Theme.of(context).brightness == Brightness.dark
         ? MarkdownConfig.darkConfig
         : MarkdownConfig.defaultConfig,

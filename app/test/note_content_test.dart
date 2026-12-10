@@ -32,6 +32,7 @@ void main() {
       );
       await tester.pumpWidget(content(true));
       await tester.pumpAndSettle();
+      expect(find.byType(SelectionArea), findsOneWidget);
       final hit = find.widgetWithText(FilledButton, 'Hit');
       final stand = find.widgetWithText(FilledButton, 'Stand');
       final unknown = find.widgetWithText(FilledButton, 'Unknown');

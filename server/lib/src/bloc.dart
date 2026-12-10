@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'package:bloc/bloc.dart';
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:consoler/consoler.dart';
+import 'package:dart_leap/helpers.dart';
 import 'package:path/path.dart' as p;
 import 'package:setonix_server/setonix_server.dart';
 
@@ -35,7 +36,9 @@ class WorldBloc extends Bloc<PlayableWorldEvent, WorldState>
   late final PluginSystem _pluginSystem;
   late SetonixPlugin _serverPlugin;
   late final Map<String, String> _scriptStates;
-  bool _isSaving = false;
+  final _saves = CoalescedAsyncRunner(delay: Duration.zero);
+  bool _saveNeedsScriptState = false;
+  bool _collectingScriptState = false;
 
   PluginSystem get pluginSystem => _pluginSystem;
 
@@ -74,7 +77,7 @@ class WorldBloc extends Bloc<PlayableWorldEvent, WorldState>
       }
       if (newState == null) return;
       emit(newState);
-      return save();
+      await _saveAutomatically();
     }, transformer: sequential());
     on<ImagesUpdated>((event, emit) {
       emit(state.copyWith(images: event.images));
@@ -167,32 +170,66 @@ class WorldBloc extends Bloc<PlayableWorldEvent, WorldState>
     await stream.first;
   }
 
-  Future<void> save({
+  Future<void> save({bool force = false, bool collectScriptState = true}) {
+    if (!force && !autosave) return Future<void>.value();
+
+    // Collect script state if any request in this batch needs it.
+    _saveNeedsScriptState |= collectScriptState;
+    return _saves.schedule(_writeSave);
+  }
+
+  Future<void> _saveAutomatically({
     bool force = false,
     bool collectScriptState = true,
   }) async {
+    try {
+      await save(force: force, collectScriptState: collectScriptState);
+    } catch (error) {
+      server.log(
+        'Failed to autosave world $worldName: $error',
+        level: LogLevel.error,
+      );
+    }
+  }
+
+  Future<void> _writeSave() async {
+    final collectScriptState = _saveNeedsScriptState;
+    _saveNeedsScriptState = false;
+    if (collectScriptState) {
+      _collectingScriptState = true;
+      try {
+        await pluginSystem.collectState();
+      } finally {
+        _collectingScriptState = false;
+      }
+    }
+
     final safeWorldName = _sanitizeWorldFileName(worldName);
-    var file = File(
+    final file = File(
       p.join(
         server.rootDirectory,
         SetonixServer.worldDirectory,
         '$safeWorldName${SetonixServer.worldSuffix}',
       ),
     );
-    if (!await file.exists()) {
-      await file.create(recursive: true);
-    }
-    if (!force && !autosave) return;
-    if (_isSaving) return;
-    _isSaving = true;
+    final bytes = state.save().setScriptStates(_scriptStates).exportAsBytes();
+    final directory = await file.parent.create(recursive: true);
+    // A unique staging directory keeps the write on the same filesystem and
+    // prevents a partial save from being discovered as a world on startup.
+    final staging = await directory.createTemp('.save-');
     try {
-      if (collectScriptState) {
-        await pluginSystem.collectState();
-      }
-      final bytes = state.save().setScriptStates(_scriptStates).exportAsBytes();
-      await file.writeAsBytes(bytes);
+      final stagedFile = File(p.join(staging.path, p.basename(file.path)));
+      await stagedFile.writeAsBytes(bytes, flush: true);
+      await stagedFile.rename(file.path);
     } finally {
-      _isSaving = false;
+      try {
+        await staging.delete(recursive: true);
+      } on FileSystemException catch (error) {
+        server.log(
+          'Failed to clean up temporary world save: $error',
+          level: LogLevel.warning,
+        );
+      }
     }
   }
 
@@ -438,8 +475,8 @@ class WorldBloc extends Bloc<PlayableWorldEvent, WorldState>
   @override
   void setScriptState(String plugin, String state) {
     _scriptStates[plugin] = state;
-    if (!_isSaving) {
-      unawaited(save(force: true, collectScriptState: false));
+    if (!_collectingScriptState && !isClosed) {
+      unawaited(_saveAutomatically(force: true, collectScriptState: false));
     }
   }
 
@@ -447,7 +484,8 @@ class WorldBloc extends Bloc<PlayableWorldEvent, WorldState>
   Future<void> close() async {
     await save(force: true);
     await pluginSystem.closeAll();
+    // Let Bloc drain the sequential reducers, including events from closing hooks.
+    await super.close();
     await save(force: true, collectScriptState: false);
-    return super.close();
   }
 }
