@@ -1,5 +1,5 @@
 import type { APIRoute } from "astro";
-import { loadServersFromConfig } from "../scripts/servers/list";
+import { loadServersFromConfig } from "../scripts/servers/config";
 
 export async function GET() {
   const servers = await loadServersFromConfig();

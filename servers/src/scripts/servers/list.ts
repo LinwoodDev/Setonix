@@ -1,49 +1,52 @@
 import { NodeCache } from "@cacheable/node-cache";
-import type { Server } from "./utils";
-import { REMOTE_URLS } from "astro:env/server";
-import type { ServerStatus } from "./info";
-import localServers from "../../data/servers.json";
+import { z } from "astro/zod";
+import { ServerObject, type Server } from "./utils.ts";
+import localServers from "../../data/servers.json" with { type: "json" };
 
 // Cache with 10 minutes TTL
 const cache = new NodeCache<Server[]>({ stdTTL: 60 * 10 });
+const remoteList = z.object({ servers: z.array(z.unknown()) });
+const remoteTimeoutMs = 3_000;
 
-export async function getRemoteServerStatus(server: Server) {
-  return ((server as any)["status"] as ServerStatus) || null;
-}
-
-async function fetchRemoteServers(url: string): Promise<Server[]> {
-  const cacheKey = `servers:${url}`;
-  const cached = cache.get(cacheKey);
+async function fetchRemoteServers(
+  url: string,
+  timeoutMs: number,
+): Promise<Server[]> {
+  const cached = cache.get(url);
   if (cached) return cached;
 
-  const res = await fetch(url);
-  console.log(`Fetching remote servers from ${url}`);
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) {
-    console.warn(`Fetch from ${url} failed: ${res.status}`);
-    return [];
+    await res.body?.cancel();
+    throw new Error(`HTTP ${res.status}`);
   }
 
-  const data = await res.json();
-  if (!("servers" in data)) {
-    console.warn(`Invalid data format from ${url}:`, data);
-    return [];
+  const { servers: entries } = remoteList.parse(await res.json());
+  const servers = entries.flatMap((entry) => {
+    const parsed = ServerObject.safeParse(entry);
+    return parsed.success ? [{ ...parsed.data, remote: true }] : [];
+  });
+  if (entries.length && !servers.length) {
+    throw new Error("The list contains no valid server entries");
   }
-
-  const servers = data["servers"].map((e: any) => ({
-    remote: true,
-    ...e,
-  })) as Server[];
-  cache.set(cacheKey, servers);
+  cache.set(url, servers);
   return servers;
 }
 
-export async function loadServers(remoteUrls: string[] = []): Promise<Server[]> {
-  const remoteLists = await Promise.all(remoteUrls.map(fetchRemoteServers));
-
-  return [...localServers, ...remoteLists.flat()];
-}
-
-export async function loadServersFromConfig() {
-  const remotes = REMOTE_URLS?.split(",");
-  return await loadServers(remotes?.filter((url) => url.trim() !== "") || []);
+export async function loadServers(
+  remoteUrls: string[] = [],
+  timeoutMs = remoteTimeoutMs,
+): Promise<Server[]> {
+  const urls = remoteUrls.map((url) => url.trim()).filter(Boolean);
+  const lists = await Promise.all(
+    urls.map(async (url) => {
+      try {
+        return await fetchRemoteServers(url, timeoutMs);
+      } catch (error) {
+        console.warn(`Skipping remote server list ${url}`, error);
+        return [];
+      }
+    }),
+  );
+  return [...localServers, ...lists.flat()];
 }

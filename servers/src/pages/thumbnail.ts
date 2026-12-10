@@ -1,6 +1,6 @@
 import type { APIRoute } from "astro";
 import { fetchServerThumbnail } from "../scripts/servers/info";
-import { loadServersFromConfig } from "../scripts/servers/list";
+import { loadServersFromConfig } from "../scripts/servers/config";
 
 export const GET: APIRoute = async ({ url }) => {
   const address = url.searchParams.get("address");
@@ -23,7 +23,7 @@ export const GET: APIRoute = async ({ url }) => {
     status: 200,
     headers: {
       "Content-Type": thumbnail.contentType,
-      "Content-Length": thumbnail.body.length.toString(),
+      "Content-Length": thumbnail.body.byteLength.toString(),
       "Cache-Control": "public, max-age=600",
     },
   });

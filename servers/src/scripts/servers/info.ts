@@ -1,6 +1,5 @@
 import NodeCache from "@cacheable/node-cache";
-import { buildServerURL, type Server } from "./utils";
-import { getRemoteServerStatus } from "./list";
+import { buildServerURL, type Server, type ServerStatus } from "./utils";
 import { USE_REMOTE_URLS_STATUS } from "astro:env/server";
 
 const cache = new NodeCache({ stdTTL: 60 * 10 });
@@ -13,16 +12,8 @@ const allowedThumbnailContentTypes = new Set([
   "image/webp",
 ]);
 
-export type ServerStatus = {
-  description: string;
-  hasThumbnail?: boolean;
-  maxPlayers?: number;
-  currentPlayers: number;
-  packsSignature: Record<string, unknown>;
-};
-
 export type ServerThumbnail = {
-  body: Buffer;
+  body: ArrayBuffer;
   contentType: string;
 };
 
@@ -30,7 +21,7 @@ export async function fetchServerStatus(
   server: Server,
 ): Promise<ServerStatus | null> {
   if (server.remote && USE_REMOTE_URLS_STATUS) {
-    return getRemoteServerStatus(server);
+    return server.status ?? null;
   }
   const cacheKey = `server-status:${server.address}`;
   const cached = cache.get(cacheKey);
@@ -94,9 +85,9 @@ export async function fetchServerThumbnail(
   }
   const contentLength = Number(response.headers.get("Content-Length") || 0);
   if (contentLength > maxThumbnailSize) return null;
-  const buffer = Buffer.from(await response.arrayBuffer());
-  if (buffer.length > maxThumbnailSize) return null;
-  const thumbnail = { body: buffer, contentType };
+  const body = await response.arrayBuffer();
+  if (body.byteLength > maxThumbnailSize) return null;
+  const thumbnail = { body, contentType };
   thumbnailCache.set(cacheKey, thumbnail);
   return thumbnail;
 }

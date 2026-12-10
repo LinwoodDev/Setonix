@@ -1,6 +1,6 @@
 ---
 import Layout from "../layouts/Layout.astro";
-import { loadServersFromConfig } from "../scripts/servers/list";
+import { loadServersFromConfig } from "../scripts/servers/config";
 import LoadingServerEntry from "../components/LoadingServerEntry.astro";
 
 const servers = await loadServersFromConfig();

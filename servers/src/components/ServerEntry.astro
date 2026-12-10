@@ -1,9 +1,6 @@
 ---
-import {
-  fetchServerStatus,
-  type ServerStatus,
-} from "../scripts/servers/info";
-import type { Server } from "../scripts/servers/utils";
+import { fetchServerStatus } from "../scripts/servers/info";
+import type { Server, ServerStatus } from "../scripts/servers/utils";
 
 interface Props {
   server: Server;

@@ -4,8 +4,10 @@ Public Setonix server directory built with Astro.
 
 ## Server list
 
-Local entries live in `src/data/servers.json`. Remote lists can provide the
-same server object shape.
+Local entries live in `src/data/servers.json`. Remote sources return an object
+with a `servers` array containing the same kind of entries. Use comma-separated
+`REMOTE_URLS` to add remote sources. An unavailable or malformed source is
+skipped without hiding the bundled entries or entries from other sources.
 
 ```json
 [
@@ -38,4 +40,5 @@ made from the Setonix server.
 | :-- | :-- |
 | `pnpm dev` | Start local dev server |
 | `pnpm build` | Build production server |
+| `pnpm test` | Run server directory tests |
 | `pnpm preview` | Preview the build |

@@ -32,6 +32,8 @@ jobs:
           runtime: node@26
           cache: true
           require-lockfile: true
+      - name: Test server directory
+        run: pnpm test
       - name: Build
         run: pnpm build
       - name: Setup SSH Agent

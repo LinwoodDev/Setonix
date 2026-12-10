@@ -1,16 +1,39 @@
-import { z } from 'astro/zod'
+import { z } from "astro/zod";
 
 const ThumbnailPath = z.union([
   z.url(),
   z.string().regex(/^\/thumbnails\/.+/, "Expected a /thumbnails/ asset path"),
+  z.literal(""),
 ]);
 
-export const ServerObject = z.object({
-  address: z.url(),
+const ServerAddress = z.string().trim().refine((address) => {
+  const [authority] = address.split("/", 1);
+  return (
+    !!authority &&
+    !authority.endsWith(":") &&
+    !/[?#@]/.test(authority) &&
+    !/[\s\\]/.test(address) &&
+    URL.canParse(`https://${address}`)
+  );
+}, "Expected a server host with an optional port and path");
+
+const ServerStatusObject = z.looseObject({
+  description: z.string().optional(),
+  hasThumbnail: z.boolean().optional(),
+  maxPlayers: z.number().int().nullish(),
+  currentPlayers: z.number().int().nonnegative(),
+  packsSignature: z.record(z.string(), z.unknown()).optional(),
+});
+
+export type ServerStatus = z.infer<typeof ServerStatusObject>;
+
+export const ServerObject = z.looseObject({
+  address: ServerAddress,
   thumbnail: ThumbnailPath.optional(),
   secure: z.boolean().optional(),
   highlighted: z.boolean().optional(),
   remote: z.boolean().optional(),
+  status: ServerStatusObject.nullish().catch(undefined),
 });
 
 export type Server = z.infer<typeof ServerObject>;
