@@ -450,7 +450,7 @@ final class SetonixServer {
       WorldEventMapper.fromJson,
       (e) => e.toJson(),
     );
-    transformer.read.listen(_onClientEvent);
+    transformer.read.asyncMap(_onClientEvent).listen(null);
     server
       ..clientConnect.listen(_onJoin)
       ..clientDisconnect.listen(_onLeave)
@@ -481,14 +481,21 @@ final class SetonixServer {
     return addresses.first;
   }
 
-  void _onClientEvent(
+  Future<void> _onClientEvent(
     NetworkerPacket<WorldEvent> packet, {
     bool force = false,
     String? worldName,
-  }) {
+  }) async {
     if (_closing) return;
-    getWorld(worldName ?? defaultWorldName)
-        ?.onClientEvent(packet, force: force);
+    final world = getWorld(worldName ?? defaultWorldName);
+    try {
+      await world?.onClientEvent(packet, force: force);
+    } catch (error, stack) {
+      log(
+        'World ${world?.worldName}, channel ${packet.channel}, ${packet.data.runtimeType}: $error\n$stack',
+        level: LogLevel.error,
+      );
+    }
   }
 
   static R _runStaticLogZone<R>(Consoler consoler, R Function() body) =>
@@ -568,9 +575,7 @@ final class SetonixServer {
     if (!_closing) {
       world?.pluginSystem.runLeaveCallback(event.$1, event.$2);
       if (world != null && world.state.getGameRoles(user).isNotEmpty) {
-        unawaited(
-          sendEvent(GameRolesChanged(user), worldName: world.worldName),
-        );
+        unawaited(world.sendAndApply(GameRolesChanged(user), kAnyChannel));
       }
     }
 

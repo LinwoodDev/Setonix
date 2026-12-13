@@ -79,33 +79,31 @@ class WorldBloc extends Bloc<PlayableWorldEvent, WorldState>
       emit(newState);
       await _saveAutomatically();
     }, transformer: sequential());
-    on<ImagesUpdated>((event, emit) {
-      emit(state.copyWith(images: event.images));
-    });
   }
 
-  final List<(PlayableWorldEvent?, UpdateServerResponse, Set<int>?)>
-  _scheduledUpdates = [];
+  final _applying = Map<ServerWorldEvent, Completer<void>>.identity();
+
+  Future<void> sendAndApply(ServerWorldEvent event, Channel target) async {
+    if (target != kAnyChannel && target != kAuthorityChannel) {
+      return sendEvent(event, target: target);
+    }
+    final applied = _applying[event] = Completer<void>();
+    try {
+      await sendEvent(event, target: target);
+      await applied.future;
+    } finally {
+      _applying.remove(event)?.complete();
+    }
+  }
 
   @override
-  void onTransition(Transition<PlayableWorldEvent, WorldState> transition) {
-    super.onTransition(transition);
-    final updateIndex = _scheduledUpdates.indexWhere(
-      (element) => element.$1 == transition.event,
-    );
-    if (updateIndex != -1) {
-      final (_, response, needsUpdate) = _scheduledUpdates.removeAt(
-        updateIndex,
-      );
-      final updatePackets = response.buildUpdatePacketsFor(
-        transition.nextState,
-        server.channels,
-        needsUpdate,
-      );
-      for (final packet in updatePackets) {
-        sendEvent(packet.data, target: packet.channel);
-      }
-    }
+  void onDone(
+    PlayableWorldEvent event, [
+    Object? error,
+    StackTrace? stackTrace,
+  ]) {
+    super.onDone(event, error, stackTrace);
+    _applying.remove(event)?.complete();
   }
 
   @override
@@ -238,6 +236,10 @@ class WorldBloc extends Bloc<PlayableWorldEvent, WorldState>
     bool force = false,
   }) async {
     final data = packet.data;
+    if (data is UserJoined || data is AuthenticateRequest) {
+      // A reconnect can reuse a channel before Bloc clears its old roles.
+      await Future.wait(_applying.values.map((c) => c.future));
+    }
     if (!packet.isServer &&
         data is AuthenticateRequest &&
         !server.allowAuthenticationAttempt(packet.channel)) {
@@ -328,10 +330,20 @@ class WorldBloc extends Bloc<PlayableWorldEvent, WorldState>
             );
           default:
         }
-        _scheduledUpdates.add((event.serverEvent, process, event.needsUpdate));
         final serverEvent = event.serverEvent;
         if (serverEvent != null) {
-          await sendEvent(serverEvent, target: event.target);
+          if (packet.isServer) {
+            await sendEvent(serverEvent, target: event.target);
+          } else {
+            await sendAndApply(serverEvent, event.target);
+          }
+        }
+        for (final packet in process.buildUpdatePacketsFor(
+          state,
+          players,
+          event.needsUpdate,
+        )) {
+          await sendEvent(packet.data, target: packet.channel);
         }
         for (final scheduled in event.scheduledEvents) {
           await onClientEvent(scheduled, force: true);

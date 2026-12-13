@@ -711,7 +711,7 @@ class _GameMenuDialogState extends State<GameMenuDialog> {
             leadingIcon: const Icon(PhosphorIconsLight.trash),
             child: Text(AppLocalizations.of(context).delete),
             onPressed: () {
-              bloc.add(WaypointRemoved(name: waypoint.name, team: team));
+              bloc.process(WaypointRemoved(name: waypoint.name, team: team));
             },
           ),
         ],

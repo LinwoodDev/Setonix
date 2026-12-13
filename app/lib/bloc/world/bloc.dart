@@ -44,17 +44,7 @@ class _WorldServerInterfaceImpl implements ServerInterface {
       // Trusted script output is applied in the server event queue. Validating
       // against the current state here races earlier queued output (for
       // example, expanding table bounds before laying out a new hand).
-      final multiplayer = bloc.state.multiplayer;
-      if (multiplayer.isConnected) {
-        multiplayer.sendServerPackets([
-          NetworkerPacket(event as ServerWorldEvent, target),
-        ]);
-      } else if (target == kAnyChannel ||
-          target == kAuthorityChannel ||
-          target == bloc.state.world.id) {
-        bloc.add(event);
-      }
-      return;
+      return bloc._send(event as ServerWorldEvent, target);
     }
     await bloc._processEvent(
       NetworkerPacket(event, target),
@@ -90,7 +80,9 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
   // Null means there is no pending write.
   bool? _pendingScriptCollection;
   bool _collectingScriptState = false;
-  bool _remoteEvent = false;
+  final _subscriptions = <StreamSubscription<dynamic>>[];
+  (ServerWorldEvent, Completer<void>)? _applying;
+  Future<void>? _activeRequest;
   WorldBloc({
     required MultiplayerCubit multiplayer,
     required ColorScheme colorScheme,
@@ -116,20 +108,21 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
        ) {
     _scriptStates = Map.from(state.world.data.getScriptStates());
     pluginSystem = PluginSystem(server: _WorldServerInterfaceImpl(this));
-    state.multiplayer
-      ..events.listen((event) {
-        _remoteEvent = true;
-        add(event);
-        _remoteEvent = false;
-      })
-      ..inits.listen((e) {
-        if (e.$1 == kAnyChannel) return;
-        _processEvent(NetworkerPacket(null, e.$1));
-      })
-      ..leaves.listen((e) {
-        pluginSystem.runLeaveCallback(e.$1, e.$2);
-      })
-      ..serverEvents.listen(_processEvent);
+    _subscriptions.addAll([
+      multiplayer.events.listen(add),
+      multiplayer.inits.listen((e) {
+        if (e.$1 != kAnyChannel) _processEvent(NetworkerPacket(null, e.$1));
+      }),
+      multiplayer.leaves.listen(
+        (e) => pluginSystem.runLeaveCallback(e.$1, e.$2),
+      ),
+      multiplayer.serverEvents
+          .asyncMap(
+            (packet) =>
+                _activeRequest = _processEvent(packet).catchError(addError),
+          )
+          .listen(null),
+    ]);
 
     on<CellSwitched>((event, emit) {
       emit(
@@ -163,6 +156,11 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
         return await save();
       } on FatalServerEventError catch (e) {
         state.multiplayer.raiseError(e);
+      } finally {
+        if (identical(_applying?.$1, event)) {
+          _applying!.$2.complete();
+          _applying = null;
+        }
       }
     }, transformer: sequential());
     on<ColorSchemeChanged>((event, emit) {
@@ -263,11 +261,6 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
     bool allowServerEvents = false,
     bool triggerPlugin = true,
   }) async {
-    bool isLocalTarget(Channel channel) =>
-        channel == kAnyChannel ||
-        channel == kAuthorityChannel ||
-        channel == state.world.id;
-
     final multiplayer = state.multiplayer;
     final rawMultiplayerState = multiplayer.state;
     final multiplayerState = rawMultiplayerState is MultiplayerConnectedState
@@ -323,38 +316,31 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
           if (event.cancelled) return;
         }
 
-        final packets = <NetworkerPacket<ServerWorldEvent>>[];
-        final serverEvent = event.serverEvent;
-        if (serverEvent != null) {
-          packets.add(NetworkerPacket(serverEvent, event.target));
-        }
-        packets.addAll(
-          value.buildUpdatePacketsFor(
-            state.world,
-            state.multiplayer.clients,
-            event.needsUpdate,
-          ),
-        );
-        state.multiplayer.sendServerPackets(packets);
-        if (!state.multiplayer.isConnected) {
-          for (final packet in packets) {
-            if (isLocalTarget(packet.channel)) {
-              final event = packet.data;
-              add(
-                data.data == null &&
-                        data.channel == kAuthorityChannel &&
-                        event is WorldInitialized
-                    ? WorldInitialized(
-                        info: event.info,
-                        teamMembers: event.teamMembers,
-                        id: event.id,
-                        packsSignature: event.packsSignature,
-                        clearUserInterface: event.clearUserInterface,
-                      )
-                    : event,
-              );
-            }
+        if (!identical(rawMultiplayerState, multiplayer.state)) return;
+        var result = event.serverEvent;
+        if (result != null) {
+          if (inputEvent == null &&
+              data.channel == kAuthorityChannel &&
+              result is WorldInitialized) {
+            // Keep the host's full table when initializing its local player.
+            result = result.copyWith(table: null, gameRoleMembers: null);
           }
+          await _send(
+            result,
+            event.target,
+            waitForBloc:
+                multiplayer.isServer && triggerPlugin && inputEvent != null,
+          );
+        }
+        final clients = multiplayer.isConnected
+            ? multiplayer.clients
+            : {kAuthorityChannel};
+        for (final update in value.buildUpdatePacketsFor(
+          state.world,
+          clients,
+          event.needsUpdate,
+        )) {
+          await _send(update.data, update.channel);
         }
 
         for (final scheduled in event.scheduledEvents) {
@@ -369,12 +355,24 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
     }
   }
 
-  @override
-  void onEvent(PlayableWorldEvent event) {
-    super.onEvent(event);
-    if (event is ClientWorldEvent && !_remoteEvent) {
-      state.multiplayer.send(event);
-    }
+  Future<void> _send(
+    ServerWorldEvent event,
+    Channel target, {
+    bool waitForBloc = false,
+  }) async {
+    final multiplayer = state.multiplayer;
+    multiplayer.sendServer(event, target);
+    final local =
+        target == kAnyChannel ||
+        target == kAuthorityChannel ||
+        target == state.world.id;
+    if (multiplayer.isClient || !local) return;
+    if (!waitForBloc) return add(event);
+    // The next request must validate against the result of this handler.
+    final applied = Completer<void>();
+    _applying = (event, applied);
+    add(event);
+    await applied.future;
   }
 
   Future<void> process(WorldEvent event) async {
@@ -382,44 +380,13 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
       case LocalWorldEvent e:
         add(e);
       case ClientWorldEvent e:
-        final multiplayer = state.multiplayer;
-        if (multiplayer.isConnected) {
-          multiplayer.send(e);
+        if (state.multiplayer.isConnected) {
+          state.multiplayer.send(e);
         } else {
-          final response = await processClientEvent(
-            e,
-            kAuthorityChannel,
-            state.world,
-            assetManager: state.assetManager,
+          await _processEvent(
+            NetworkerPacket(e, kAuthorityChannel),
             allowServerEvents: true,
           );
-          if (response is! UpdateServerResponse) break;
-          final event = Event(
-            serverEvent: response.main?.data,
-            target: response.main?.channel ?? kAnyChannel,
-            clientEvent: e,
-            source: kAuthorityChannel,
-            needsUpdate: response.needsUpdate,
-            worldName: state.world.name ?? '',
-          );
-          await pluginSystem.fire(event);
-          if (event.cancelled) return;
-          final result = event.serverEvent;
-          if (result != null) add(result);
-          final updatePacket = response.buildUpdatePacketsFor(state.world, {
-            kAuthorityChannel,
-          }, event.needsUpdate).firstOrNull;
-          if (updatePacket != null) {
-            add(updatePacket.data);
-          }
-
-          for (final scheduled in event.scheduledEvents) {
-            await _processEvent(
-              scheduled,
-              allowServerEvents: true,
-              triggerPlugin: false,
-            );
-          }
         }
       case ServerWorldEvent e:
         add(e);
@@ -441,6 +408,8 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
 
   @override
   Future<void> close() async {
+    await Future.wait(_subscriptions.map((s) => s.cancel()));
+    await _activeRequest;
     await save();
     await pluginSystem.closeAll();
     await save(collectScriptState: false);

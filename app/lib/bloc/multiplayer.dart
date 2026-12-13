@@ -124,7 +124,7 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
   final NetworkService networkService;
   final Duration connectionTimeout;
   NetworkerBase? _clientConnection;
-  StreamSubscription<void>? _clientClosedSubscription;
+  final _subscriptions = <StreamSubscription<dynamic>>[];
   (Uri, ConnectionTechnology)? _lastConnection;
   int _connectionAttempt = 0;
   final StreamController<PlayableWorldEvent> _eventController =
@@ -132,11 +132,13 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
 
   Stream<PlayableWorldEvent> get events => _eventController.stream;
 
-  final StreamController<NetworkerPacket<ClientWorldEvent>>
-  _serverEventController = StreamController.broadcast();
+  final _serverEventController =
+      StreamController<(int, NetworkerPacket<ClientWorldEvent>)>.broadcast();
 
   Stream<NetworkerPacket<ClientWorldEvent>> get serverEvents =>
-      _serverEventController.stream;
+      _serverEventController.stream
+          .where((e) => e.$1 == _connectionAttempt)
+          .map((e) => e.$2);
 
   final StreamController<(Channel, ConnectionInfo)> _initController =
       StreamController.broadcast();
@@ -186,37 +188,30 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
       serverIdentity: serverIdentity,
     );
     final stringPlugin = StringNetworkerPlugin();
-    transformer.read.listen(_onServerEvent);
     base.connect(
       FilteredNetworkerPipe<Uint8List>(
         filterDecoded: (data, _) => data.length <= kMaxNetworkEventBytes,
       )..connect(stringPlugin..connect(transformer)),
     );
+    transformer.connect(pipe);
     if (base is NetworkerClient) {
-      transformer.connect(pipe);
+      _subscriptions.add(transformer.read.listen(_onServerEvent));
     } else if (base is NetworkerServer) {
-      base.clientConnect.listen((event) => _onJoin(event, connectedState));
-      base.clientDisconnect.listen((event) => _onLeft(event, connectedState));
-      transformer.connect(
-        SimpleNetworkerPipe()
-          ..read.listen(_onClientEvent)
-          ..write.listen((e) => _onClientEvent(e, true))
-          ..connect(pipe),
-      );
+      _subscriptions.addAll([
+        base.clientConnect.listen((event) => _onJoin(event, connectedState)),
+        base.clientDisconnect.listen((event) => _onLeft(event, connectedState)),
+        transformer.read.listen((p) => _onClientEvent(p.data, p.channel)),
+      ]);
     }
     return connectedState;
   }
 
-  void _onClientEvent(NetworkerPacket<WorldEvent> event, [bool local = false]) {
-    final data = event.data;
-    if (data is ServerWorldEvent && local) {
-      if (event.channel == kAuthorityChannel || event.channel == kAnyChannel) {
-        _eventController.add(data);
-      }
-    } else if (data is ClientWorldEvent) {
-      _serverEventController.add(
-        NetworkerPacket(data, local ? kAuthorityChannel : event.channel),
-      );
+  void _onClientEvent(WorldEvent event, Channel channel) {
+    if (event is ClientWorldEvent) {
+      _serverEventController.add((
+        _connectionAttempt,
+        NetworkerPacket(event, channel),
+      ));
     }
   }
 
@@ -265,9 +260,9 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
   Future<void> _closeClientConnection() async {
     final connection = _clientConnection;
     _clientConnection = null;
-    final subscription = _clientClosedSubscription;
-    _clientClosedSubscription = null;
-    await subscription?.cancel();
+    final cancellations = _subscriptions.map((s) => s.cancel()).toList();
+    _subscriptions.clear();
+    await Future.wait(cancellations);
     await connection?.close();
   }
 
@@ -354,9 +349,11 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
         _fatalError = null;
       }
 
-      _clientClosedSubscription = client.onClosed.listen(
-        (_) => onDisconnected(),
-        onError: (Object error) => onDisconnected(error),
+      _subscriptions.add(
+        client.onClosed.listen(
+          (_) => onDisconnected(),
+          onError: (Object error) => onDisconnected(error),
+        ),
       );
       await Future<void>.sync(client.init).timeout(connectionTimeout);
       if (isCurrent() && state is MultiplayerConnectingState && client.isOpen) {
@@ -429,20 +426,17 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
     if (state is! MultiplayerConnectedState) return;
     if (event is LocalWorldEvent) return;
     if (event is! ClientWorldEvent) return;
-    state.pipe.sendMessage(event);
+    if (state.isServer) {
+      _onClientEvent(event, kAuthorityChannel);
+    } else {
+      state.pipe.sendMessage(event);
+    }
   }
 
-  void sendServer(ServerWorldEvent event, [Channel channel = kAnyChannel]) =>
-      sendServerPacket(NetworkerPacket(event, channel));
-
-  void sendServerPacket(NetworkerPacket<ServerWorldEvent> packet) =>
-      sendServerPackets([packet]);
-
-  void sendServerPackets(List<NetworkerPacket<ServerWorldEvent>> packets) {
+  void sendServer(ServerWorldEvent event, [Channel channel = kAnyChannel]) {
     final state = this.state;
-    if (state is! MultiplayerConnectedState) return;
-    for (final packet in packets) {
-      state.pipe.sendMessage(packet.data, packet.channel);
+    if (state is MultiplayerConnectedState) {
+      state.pipe.sendMessage(event, channel);
     }
   }
 

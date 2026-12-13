@@ -61,7 +61,7 @@ class WaypointDialog extends StatelessWidget {
         ),
         ElevatedButton(
           onPressed: () {
-            bloc.add(
+            bloc.process(
               WaypointChanged(
                 waypoint: waypoint,
                 team: team,
