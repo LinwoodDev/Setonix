@@ -36,6 +36,8 @@ jobs:
       - name: Setup Rust
         if: matrix.projects == 'app' || matrix.projects == 'plugin' || matrix.projects == 'server'
         uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          rust-src-dir: plugin/rust
       - name: Install native build tools
         if: matrix.projects == 'app' || matrix.projects == 'plugin' || matrix.projects == 'server'
         run: |
