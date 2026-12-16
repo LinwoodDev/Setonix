@@ -339,7 +339,12 @@ class _GamePageState extends State<GamePage>
   Widget _handleBack({required Widget child}) => PopScope<Object?>(
     canPop: false,
     onPopInvokedWithResult: (didPop, result) {
-      if (!didPop) unawaited(_leaveGame(back: true, result: result));
+      if (didPop) return;
+      if (_chatOpen) {
+        _toggleChat();
+        return;
+      }
+      unawaited(_leaveGame(back: true, result: result));
     },
     child: AbsorbPointer(absorbing: _leaving, child: child),
   );
@@ -494,6 +499,7 @@ class _GamePageState extends State<GamePage>
                     body: BlocBuilder<WorldBloc, ClientWorldState>(
                       buildWhen: (previous, current) =>
                           previous.world.gameState != current.world.gameState ||
+                          previous.showHand != current.showHand ||
                           previous.data != current.data ||
                           previous.info.homeNote != current.info.homeNote ||
                           previous.world.toolbar != current.world.toolbar,

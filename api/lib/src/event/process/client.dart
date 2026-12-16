@@ -15,6 +15,10 @@ const _maxBanDuration = Duration(days: 3650);
 bool _isReasonableIdentifier(String value) =>
     value.isNotEmpty && value.length <= _maxIdentifierLength;
 
+// The default table uses the empty string as its name.
+bool _isValidTableName(String name) =>
+    name.isEmpty || _isReasonableIdentifier(name);
+
 bool _isPlausibleBanExpiry(DateTime? expiresAt) {
   if (expiresAt == null) return true;
   final now = DateTime.now();
@@ -150,14 +154,14 @@ bool isValidClientEvent(
         event.roles.length <= _maxRolesPerRequest &&
         event.roles.every(_isReasonableIdentifier),
   BoardsSpawnRequest() =>
-    _isReasonableIdentifier(event.table) &&
+    _isValidTableName(event.table) &&
         event.assets.length <= _maxBoardsPerRequest &&
         event.assets.values.expand((e) => e).length <= _maxBoardsPerRequest &&
         event.assets.keys.every(
           (cell) => _containsCell(state, event.table, cell),
         ),
   BoardMoveRequest() =>
-    _isReasonableIdentifier(event.table) &&
+    _isValidTableName(event.table) &&
         _containsCell(state, event.table, event.from) &&
         _containsCell(state, event.table, event.to) &&
         event.from != event.to &&

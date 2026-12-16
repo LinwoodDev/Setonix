@@ -54,6 +54,47 @@ class _Assets extends GameAssetManager {
 }
 
 void main() {
+  test('the chess deck spawns a movable board on the default table', () async {
+    final assets = _Assets(
+      SetonixData.fromData(File('assets/pack.stnx').readAsBytesSync()),
+    );
+    final deck = assets.getDeck(ItemLocation('core', 'chess'))!;
+    final board = deck.boards.single;
+    final world = WorldState(data: SetonixData.empty());
+    final origin = const VectorDefinition(-3, 5) + board.position;
+    final request = BoardsSpawnRequest.fromLocal(
+      world.tableName,
+      origin,
+      ItemLocation('core', board.name),
+    );
+    final response = await processClientEvent(
+      request,
+      world.id,
+      world,
+      assetManager: assets,
+    );
+    expect(response, isA<UpdateServerResponse>());
+    final event =
+        (response as UpdateServerResponse).main!.data as BoardTilesSpawned;
+    expect(event.tiles, hasLength(100));
+    final placed = processServerEvent(event, world, signature: const []).state!;
+    expect(placed.table.getCell(origin).tiles.single.asset.id, 'chess');
+    expect(
+      isValidClientEvent(
+        BoardMoveRequest(
+          world.tableName,
+          origin,
+          const VectorDefinition(10, 10),
+          0,
+        ),
+        world.id,
+        placed,
+        assetManager: assets,
+      ),
+      isTrue,
+    );
+  });
+
   testWidgets('merged hands keep one continuous background after hits', (
     tester,
   ) async {

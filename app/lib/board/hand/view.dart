@@ -99,10 +99,13 @@ class GameHand extends CustomPainterComponent
     _currentScroll = 0;
   }
 
+  static double heightFor(double availableHeight) =>
+      min(availableHeight / 3, 192);
+
   @override
   void onParentResize(Vector2 maxSize) {
     width = maxSize.x;
-    height = min(maxSize.y / 3, 192);
+    height = heightFor(maxSize.y);
     position = Vector2(0, maxSize.y - height);
   }
 

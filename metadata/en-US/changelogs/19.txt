@@ -1,0 +1,6 @@
+* Fix placing and moving boards on the default table, including the missing board when dropping the chess deck
+* Show new messages for four seconds in a two-line preview that lets taps and drags reach the board
+* Make chat messages scrollable and keep the input above the hand on small screens
+* Close chat first when pressing Back during a game
+
+Read more here: https://linwood.dev/setonix/0.9.4
