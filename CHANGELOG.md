@@ -2,6 +2,21 @@
 
 <!--ENTER CHANGELOG HERE-->
 
+## 0.9.3 (2026-12-16)
+
+* Fix advanced options text alignment in the pause menu
+* Fix Back navigation, game links, and reopening recent multiplayer games
+* Fix board panning, pinch zoom, Ctrl-scroll, and web startup
+* Fix conflicting multiplayer moves and stale player roles after reconnecting
+* Fix desktop window closing while a game is saving
+* Fix Lua plugins failing to load on Android because the shared C++ runtime was missing
+* Fix missing or stale servers in the LAN and public server lists
+* Keep the latest world changes when saves overlap
+* Make dedicated-server saves and shutdown wait for pending writes, and keep the previous save if a write fails
+* Upgrade to flutter 3.50
+
+Read more here: https://linwood.dev/setonix/0.9.3
+
 ## 0.9.2 (2026-11-02)
 
 * Add reproducable and offline build

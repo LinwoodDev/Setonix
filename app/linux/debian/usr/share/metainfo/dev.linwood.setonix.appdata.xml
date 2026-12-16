@@ -41,6 +41,23 @@
 	</description>
 	<launchable type="desktop-id">dev.linwood.setonix.desktop</launchable>
 	<releases>
+		<release version="0.9.3" type="stable" date="2026-12-16">
+			<description>
+				<ul>
+					<li>Fix advanced options text alignment in the pause menu</li>
+					<li>Fix Back navigation, game links, and reopening recent multiplayer games</li>
+					<li>Fix board panning, pinch zoom, Ctrl-scroll, and web startup</li>
+					<li>Fix conflicting multiplayer moves and stale player roles after reconnecting</li>
+					<li>Fix desktop window closing while a game is saving</li>
+					<li>Fix Lua plugins failing to load on Android because the shared C++ runtime was missing</li>
+					<li>Fix missing or stale servers in the LAN and public server lists</li>
+					<li>Keep the latest world changes when saves overlap</li>
+					<li>Make dedicated-server saves and shutdown wait for pending writes, and keep the previous save if a write fails</li>
+					<li>Upgrade to flutter 3.50</li>
+				</ul>
+			</description>
+			<url type="details">https://github.com/LinwoodDev/Setonix/releases/tag/v0.9.3</url>
+		</release>
 		<release version="0.9.2" type="stable" date="2026-11-02">
 			<description>
 				<ul>
