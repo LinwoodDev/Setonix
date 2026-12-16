@@ -47,25 +47,7 @@ Crowdin is a service that allows you to translate the documentation and the app.
 Ask in the [Setonix community](https://setonix.world/community/) about current translation work.
 If you have a new language to add, please contact me.
 
-## Code
-
-This project is written in [Dart](https://dart.dev/) and was built with [Flutter](https://flutter.dev/).
-The app source code can be found in the `app` folder.
-
-Please install the dependencies first:
-
-- libsecret-1-dev
-- libjsoncpp-dev
-
-On windows, please install visual studio build tools (or visual studio) and all flutter dependencies. Additionally install the atl library.
-
-To get started, run:
-
-```bash
-cd app
-flutter pub get
-flutter run
-```
+## Project layout and development
 
 The repository contains five Dart packages: `app` (Flutter client), `api`
 (shared models and protocol), `plugin` (Dart/Rust bridge), `server` (game
@@ -74,11 +56,18 @@ are separate Astro projects, each with its own pnpm manifest and lockfile.
 
 Use the Flutter version in `app/pubspec.yaml`, the Rust toolchain pinned at
 the repository root, and each website's pinned `packageManager` version.
-Generate the core pack from the repository root before running the client:
+On Linux, install the Flutter desktop build dependencies, `libsecret-1-dev`
+and `libjsoncpp-dev`. On Windows, install the Visual Studio build tools
+with ATL and follow the symlink instructions below.
+
+From the repository root, generate the core pack and start the client.
 
 ```bash
 dart pub get -C tools
 dart run tools/generate.dart
+cd app
+flutter pub get
+flutter run
 ```
 
 CI checks formatting, strict analysis, generated files, Flutter tests in
@@ -86,9 +75,19 @@ CI checks formatting, strict analysis, generated files, Flutter tests in
 models, run `dart run build_runner build` in each affected package and
 format its generated files before committing.
 
-The package overview above describes the repository layout. User-facing feature guides are in `docs/src/content/docs/docs/v1/`.
-
 Fork the project and create a pull request to add your code to the `develop` branch.
+
+## Snap packaging
+
+The [Snap workflow](.github/workflows/snap.yml) builds x86_64 and ARM64
+packages independently of the other release jobs. Run it manually to test
+both architectures without publishing. Download the packages from the
+workflow artifacts.
+
+The workflow copies [the manifest](app/snapcraft.yaml) into `snap/` at the
+repository root so Snapcraft can access the shared packages and tools.
+It uses production branding on `main`, `stable` and stable version tags.
+Other refs use nightly branding.
 
 ## Build and release checks
 

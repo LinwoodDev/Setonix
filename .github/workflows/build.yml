@@ -50,7 +50,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           rust-src-dir: plugin/rust
-      - uses: subosito/flutter-action@v2.23.0
+      - uses: subosito/flutter-action@v2.24.0
         with:
           flutter-version-file: app/pubspec.yaml
           cache: true
@@ -215,7 +215,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           rust-src-dir: plugin/rust
-      - uses: subosito/flutter-action@v2.23.0
+      - uses: subosito/flutter-action@v2.24.0
         with:
           flutter-version-file: app/pubspec.yaml
           # Bootstrap the pinned Git tag when no native ARM64 SDK archive exists.
@@ -294,7 +294,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           rust-src-dir: plugin/rust
-      - uses: subosito/flutter-action@v2.23.0
+      - uses: subosito/flutter-action@v2.24.0
         with:
           flutter-version-file: app/pubspec.yaml
           cache: true
@@ -374,7 +374,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           rust-src-dir: plugin/rust
-      - uses: subosito/flutter-action@v2.23.0
+      - uses: subosito/flutter-action@v2.24.0
         with:
           flutter-version-file: app/pubspec.yaml
           # Bootstrap the pinned Git tag when no native ARM64 SDK archive exists.
@@ -494,52 +494,6 @@ jobs:
     env:
       CARGO_HOME: ${{ github.workspace }}/.offline-build/linux/cargo
       GRADLE_USER_HOME: ${{ github.workspace }}/.offline-build/linux/gradle
-  build-snap:
-    name: build-snap
-    strategy:
-      fail-fast: false
-      matrix:
-        arch:
-          - image: ubuntu-24.04
-            name: x86_64
-            dir: x64
-            appimage: x86_64
-          - image: ubuntu-24.04-arm
-            name: arm64
-            dir: arm64
-            appimage: aarch64
-    runs-on: ${{ matrix.arch.image }}
-    timeout-minutes: 90
-    steps:
-      - name: ⬆️ Checkout
-        uses: actions/checkout@v7
-      - name: Add snapcraft directory
-        run: |
-          mkdir -p snap
-          cp app/snapcraft.yaml snap/snapcraft.yaml
-      - name: Apply Snap nightly branding
-        if: ${{ env.BUILD_FLAVOR == 'nightly' }}
-        run: |
-          sed -i "s/title: 'Linwood Setonix'/title: 'Linwood Setonix Nightly'/" snap/snapcraft.yaml
-          sed -i 's@flutter build linux --release --verbose --target lib/main.dart@flutter build linux --release --verbose --target lib/main.dart --flavor nightly@' snap/snapcraft.yaml
-          sed -i 's@build/linux/\*/release/bundle@build/linux/*/nightly/release/bundle@' snap/snapcraft.yaml
-          sed -i 's/Name=Linwood Setonix/Name=Linwood Setonix Nightly/' app/linux/debian/usr/share/applications/dev.linwood.setonix.desktop
-          sed -i 's@<name>Linwood Setonix</name>@<name>Linwood Setonix Nightly</name>@' app/linux/debian/usr/share/metainfo/dev.linwood.setonix.appdata.xml
-      - uses: snapcore/action-build@v1
-        id: build
-      - uses: snapcore/action-publish@v1
-        continue-on-error: true
-        name: Publish Snap to Store
-        if: ${{ github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' || github.ref == 'refs/tags/nightly' || github.ref == 'refs/tags/stable' }}
-        env:
-          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAP_CREDENTIALS }}
-        with:
-          snap: ${{ steps.build.outputs.snap }}
-          release: ${{ github.ref == 'refs/heads/develop' && 'edge' || github.ref == 'refs/heads/main' && 'candidate' || github.ref == 'refs/tags/nightly' && 'beta' || 'stable' }}
-      - uses: actions/upload-artifact@v7
-        with:
-          name: linux-${{ matrix.arch.name }}-snap
-          path: ${{ steps.build.outputs.snap }}
   build-macos:
     runs-on: macos-26
     timeout-minutes: 90
@@ -557,7 +511,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           rust-src-dir: plugin/rust
-      - uses: subosito/flutter-action@v2.23.0
+      - uses: subosito/flutter-action@v2.24.0
         with:
           flutter-version-file: app/pubspec.yaml
           cache: true
@@ -623,7 +577,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           rust-src-dir: plugin/rust
-      - uses: subosito/flutter-action@v2.23.0
+      - uses: subosito/flutter-action@v2.24.0
         with:
           flutter-version-file: app/pubspec.yaml
           cache: true
@@ -713,7 +667,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           rust-src-dir: plugin/rust
-      - uses: subosito/flutter-action@v2.23.0
+      - uses: subosito/flutter-action@v2.24.0
         with:
           flutter-version-file: app/pubspec.yaml
           # Bootstrap the pinned Git tag when no native ARM64 SDK archive exists.
@@ -1037,7 +991,7 @@ jobs:
         with:
           java-version: "21"
           distribution: "temurin"
-      - uses: subosito/flutter-action@v2.23.0
+      - uses: subosito/flutter-action@v2.24.0
         with:
           flutter-version-file: app/pubspec.yaml
           cache: true
@@ -1070,24 +1024,3 @@ jobs:
           PLAY_STORE_CREDENTIALS: ${{ secrets.PLAY_STORE_CREDENTIALS }}
         run: bundle exec fastlane beta
         working-directory: app/android
-  # publish-winget:
-  #   needs: [deploy]
-  #   runs-on: windows-latest
-  #   steps:
-  #     - uses: actions/checkout@v7
-  #       with:
-  #         token: ${{ secrets.CI_PAT }}
-  #     - if: ${{ github.ref == 'refs/tags/stable' }}
-  #       uses: vedantmgoyal2009/winget-releaser@v2
-  #       with:
-  #         identifier: LinwoodCloud.Setonix
-  #         version: ${{ needs.deploy.outputs.version }}
-  #         release-tag: v${{ needs.deploy.outputs.version }}
-  #         token: ${{ secrets.CI_PAT }}
-  #     - if: ${{ github.ref == 'refs/tags/nightly' }}
-  #       uses: vedantmgoyal2009/winget-releaser@v2
-  #       with:
-  #         identifier: LinwoodCloud.Setonix.Nightly
-  #         version: ${{ needs.deploy.outputs.version }}
-  #         release-tag: v${{ needs.deploy.outputs.version }}
-  #         token: ${{ secrets.CI_PAT }}

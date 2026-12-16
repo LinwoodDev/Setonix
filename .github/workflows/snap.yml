@@ -1,0 +1,78 @@
+name: Snap build
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+    tags:
+      - stable
+      - nightly
+  release:
+    types: [published]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snap-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The release tag determines branding even if GitHub's prerelease flag is wrong.
+  # main is the stable development branch; develop and PRs use nightly branding.
+  BUILD_FLAVOR: >-
+    ${{ (github.ref == 'refs/heads/main' ||
+         github.ref == 'refs/tags/stable' ||
+         (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-')))
+        && 'production' || 'nightly' }}
+
+jobs:
+  build-snap:
+    name: build-snap
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - image: ubuntu-26.04
+            name: x86_64
+          - image: ubuntu-26.04-arm
+            name: arm64
+    runs-on: ${{ matrix.arch.image }}
+    timeout-minutes: 90
+    steps:
+      - name: ⬆️ Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare Snap manifest
+        run: |
+          mkdir -p snap
+          cp app/snapcraft.yaml snap/snapcraft.yaml
+          if [[ "$BUILD_FLAVOR" == nightly ]]; then
+            sed -i -e "s/^title: 'Linwood Setonix'/title: 'Linwood Setonix Nightly'/" \
+                   -e 's/SETONIX_FLAVOR: production/SETONIX_FLAVOR: nightly/' snap/snapcraft.yaml
+          fi
+      - uses: CodeDoctorDE/snap-build@3066bee71b9bfb335c5fe82abfac5cf9b32532a5 # deps/node24
+        id: build
+        with:
+          snapcraft-args: pack
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: linux-${{ matrix.arch.name }}-snap
+          path: ${{ steps.build.outputs.snap }}
+          if-no-files-found: error
+      - uses: CodeDoctorDE/snap-publish@91246301c8af376f4314530520e7ceb8db7b1e0f # deps/node24
+        name: Publish Snap to Store
+        continue-on-error: true
+        if: >-
+          ${{ github.event_name != 'workflow_dispatch' &&
+              (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+               github.ref == 'refs/tags/nightly' || github.ref == 'refs/tags/stable') }}
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAP_CREDENTIALS }}
+        with:
+          snap: ${{ steps.build.outputs.snap }}
+          release: ${{ github.ref == 'refs/heads/develop' && 'edge' || github.ref == 'refs/heads/main' && 'candidate' || github.ref == 'refs/tags/nightly' && 'beta' || 'stable' }}
