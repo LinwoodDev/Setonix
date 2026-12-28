@@ -50,7 +50,7 @@ dependencies:
       ref: 2963366e1c22df033e9674e801a0ca0a18ec6cfd
       path: barcode
   # Internal
-  flutter_bloc: ^9.1.1
+  flutter_bloc: ^9.1.4
   rxdart: ^0.28.0
   collection: ^1.19.1
   flame_bloc: ^1.12.24
@@ -77,7 +77,7 @@ dependencies:
   dynamic_color: ^2.1.0
   device_info_plus: ^13.3.0
   package_info_plus: ^10.2.2
-  path_provider: ^2.1.6
+  path_provider: ^2.1.7
   url_launcher: ^6.3.3
   flutter_secure_storage: ^11.2.0
   file_picker: ^13.3.2
