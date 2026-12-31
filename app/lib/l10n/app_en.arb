@@ -191,6 +191,7 @@
   "webNotSupported": "Web is not supported",
   "chat": "Chat",
   "message": "Message",
+  "sendMessage": "Send message",
   "newMessage": "New message from {name}",
   "@newMessage": {
     "placeholders": {

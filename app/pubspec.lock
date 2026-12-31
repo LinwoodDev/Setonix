@@ -782,8 +782,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/lw_sysapi"
-      ref: "563ff95b536b09f8c965af629836fc2c8953eef1"
-      resolved-ref: "563ff95b536b09f8c965af629836fc2c8953eef1"
+      ref: bc3e08e56ea723065566809fc688f8dfe570f96f
+      resolved-ref: bc3e08e56ea723065566809fc688f8dfe570f96f
       url: "https://github.com/LinwoodDev/dart_pkgs.git"
     source: git
     version: "0.0.1"

@@ -5,5 +5,8 @@
 * Fix quick drops landing on the wrong square
 * Fix repeated hand animations and board placement issues
 * Let taps pass through chat previews and close chat first when pressing Back
+* Scroll through the full chat history with player names and timestamps
+* Highlight game updates and show unread counts on the chat button
+* Fix a Windows crash when closing the app
 
 Read more here: https://linwood.dev/setonix/0.9.4

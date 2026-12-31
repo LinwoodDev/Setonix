@@ -496,15 +496,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                             PhosphorIconsFill.file,
                           ),
                         ),
-                        IconButton(
-                          onPressed: _toggleChat,
-                          isSelected: _chatOpen,
-                          tooltip: '${AppLocalizations.of(context).chat} (T)',
-                          icon: const PhosphorIcon(PhosphorIconsLight.chat),
-                          selectedIcon: const PhosphorIcon(
-                            PhosphorIconsFill.chat,
-                          ),
-                        ),
+                        GameChatButton(open: _chatOpen, onPressed: _toggleChat),
                       ],
                     ),
                     body: BlocBuilder<WorldBloc, ClientWorldState>(
