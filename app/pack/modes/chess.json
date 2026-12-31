@@ -1,5 +1,20 @@
 {
   "script": "chess.luau",
+  "markers": {
+    "selection": [
+      { "type": "corners", "color": "#FFBD4F", "scale": 0.94 }
+    ],
+    "move": [
+      { "type": "dot", "color": "#19B694", "scale": 0.3 }
+    ],
+    "capture": [
+      { "type": "ring", "color": "#19B694", "scale": 0.94 }
+    ],
+    "check": [
+      { "type": "fill", "color": "#FA615E", "opacity": 0.52 },
+      { "type": "texture", "texture": "markers/star.png", "scale": 0.3, "alignment": "topRight" }
+    ]
+  },
   "tables": {
     "": {
       "cells": {

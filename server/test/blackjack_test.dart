@@ -41,28 +41,23 @@ void main() {
     addTearDown(game.dispose);
     var note = game.state.data.getNote('Blackjack')!;
     expect(note, contains('Player 1'));
-    expect(note, contains('[Hit](action:blackjack_hit)'));
-    expect(note, contains('[Stand](action:blackjack_stand)'));
-    expect(note, contains('[Switch rules](action:blackjack_rules)'));
+    expect(note, isNot(contains('action:')));
     final toolbar = game.toolbars[1]!;
     expect(toolbar.editable, isFalse);
-    expect(toolbar.actions.where((a) => a.showInToolbar).map((a) => a.id), [
-      'blackjack_start',
-      'blackjack_hit',
-      'blackjack_stand',
-    ]);
-    expect(
-      toolbar.actions.firstWhere((a) => a.id == 'blackjack_rules').enabled,
-      isFalse,
-    );
+    expect(game.actions(1), ['Hit', 'Stand']);
+    expect(game.actions(2), isEmpty);
     expect(note, contains('**Dealer:** 6 + hidden card'));
     expect(note, isNot(contains('**Dealer:** 11')));
-    await game.command(1, '/stand');
+    await game.action(1, 'stand');
     expect(game.state.data.getNote('Blackjack'), contains("Player 2's turn"));
-    await game.command(2, '/stand');
+    expect(game.actions(1), isEmpty);
+    expect(game.actions(2), ['Hit', 'Stand']);
+    await game.action(2, 'stand');
     note = game.state.data.getNote('Blackjack')!;
     expect(note, contains('Round complete'));
-    expect(note, contains('[Next round](action:blackjack_start)'));
+    expect(note, isNot(contains('action:')));
+    expect(game.actions(1), ['Next round', 'Rules']);
+    expect(game.actions(2), ['Next round']);
     expect(note, contains('**Dealer:** 17'));
     expect(note, isNot(contains('hidden card')));
     expect(await game.event(NoteChanged('Blackjack', 'changed'), 1), isTrue);
@@ -72,7 +67,8 @@ void main() {
   test('deals two cards, enforces turns and leaves results visible', () async {
     final game = await _Game.load();
     addTearDown(game.dispose);
-    await game.command(1, '/deal');
+    expect(game.toolbars[1]!.boardHints!.moves, isEmpty);
+    await game.action(1, 'start');
     expect(game.round['phase'], 'playing');
     expect(game.seats.length, 2);
     expect(
@@ -82,15 +78,16 @@ void main() {
     expect(game.state.table.minCell, const VectorDefinition(0, 0));
     expect(game.state.table.maxCell, const VectorDefinition(5, 2));
     final before = jsonEncode(game.round);
-    await game.command(2, '/hit');
+    await game.action(2, 'hit');
     expect(jsonEncode(game.round), before);
-    await game.command(1, '/stand');
+    await game.action(1, 'stand');
     expect(game.round['turn'], 2);
     final hand = List.of(game.seats.first['hand'] as List);
-    await game.command(1, '/hit');
+    await game.action(1, 'hit');
     expect(game.seats.first['hand'], hand);
-    await game.command(2, '/stand');
+    await game.action(2, 'stand');
     expect(game.round['phase'], 'finished');
+    expect(game.toolbars[2]!.boardHints!.moves, isEmpty);
     expect(game.seats.every((seat) => seat['result'] != null), isTrue);
     expect(
       game.state.table.getCell(const VectorDefinition(0, 1)).objects,
@@ -102,7 +99,7 @@ void main() {
           .enabled,
       isTrue,
     );
-    await game.command(1, '/deal');
+    await game.action(1, 'start');
     expect(game.round['number'], 2);
   });
 
@@ -119,12 +116,12 @@ void main() {
         ),
       );
       addTearDown(game.dispose);
-      await game.command(1, '/hit');
+      await game.action(1, 'hit');
       expect(game.seats.first['hand'], hasLength(3));
       // A + A + 9 = 21, automatically advances.
       expect(game.seats.first['status'], 'stood');
       expect(game.round['turn'], 2);
-      await game.command(2, '/hit');
+      await game.action(2, 'hit');
       expect(game.round['phase'], 'finished');
       expect(game.seats.last['status'], 'bust');
       expect(
@@ -132,7 +129,7 @@ void main() {
         hasLength(3),
       );
       final before = jsonEncode(game.round);
-      await game.command(2, '/hit');
+      await game.action(2, 'hit');
       expect(jsonEncode(game.round), before);
     },
   );
@@ -159,8 +156,8 @@ void main() {
             .hidden,
         isTrue,
       );
-      await game.command(1, '/stand');
-      await game.command(2, '/stand');
+      await game.action(1, 'stand');
+      await game.action(2, 'stand');
       expect(game.round['dealer'], ['heart-6', 'club-5', 'spade-6']);
       expect(game.seats.first['result'], 'push');
       expect(game.seats.last['result'], 'win');
@@ -188,7 +185,7 @@ void main() {
       ),
     );
     addTearDown(game.dispose);
-    await game.command(1, '/stand');
+    await game.action(1, 'stand');
     expect(game.round['dealer'], ['heart-ace', 'club-6']);
     expect(game.seats.first['result'], 'push');
     expect(game.seats.last['result'], 'win');
@@ -207,7 +204,7 @@ void main() {
     )..['turn'] = 2;
     final game = await _Game.load(saved: saved);
     addTearDown(game.dispose);
-    await game.command(2, '/stand');
+    await game.action(2, 'stand');
     expect(game.round['dealer'], ['heart-10', 'club-6', 'spade-5']);
     expect(game.seats.first['result'], 'win');
     expect(game.seats.last['result'], 'push');
@@ -227,21 +224,75 @@ void main() {
       ),
     );
     addTearDown(game.dispose);
-    await game.command(1, '/stand');
+    await game.action(1, 'stand');
     expect(game.seats.first['result'], 'loss');
     expect(game.seats.last['result'], 'push');
   });
 
-  test('rules are configurable only by the host between rounds', () async {
+  test(
+    'rules dialog only accepts a choice from the host between rounds',
+    () async {
+      final game = await _Game.load();
+      addTearDown(game.dispose);
+      expect(game.actions(1), ['Deal', 'Rules']);
+      expect(game.actions(2), ['Deal']);
+      await game.action(2, 'rules');
+      expect(game.state.dialogs, isEmpty);
+      await game.action(1, 'rules');
+      final dialog = game.state.dialogs.single;
+      expect(game.dialogTarget, 1);
+      expect(dialog.title, 'Blackjack rules');
+      expect(dialog.actions!.map((a) => a.label), ['Dealer', 'Competition']);
+      await game.choose(2, dialog, 'dealer');
+      expect(game.state.dialogs.single, dialog);
+      expect(game.round['rules'], 'competitive');
+      await game.choose(1, dialog, '');
+      expect(game.state.dialogs, isEmpty);
+      expect(game.round['rules'], 'competitive');
+      await game.action(1, 'rules');
+      final reopened = game.state.dialogs.single;
+      await game.choose(1, dialog, 'dealer');
+      expect(game.round['rules'], 'competitive');
+      await game.choose(1, reopened, 'dealer');
+      expect(game.state.dialogs, isEmpty);
+      expect(game.round['rules'], 'dealer');
+      expect(game.state.data.getNote('Blackjack'), contains('Beat the dealer'));
+      await game.action(1, 'rules');
+      await game.choose(1, game.state.dialogs.single, 'competitive');
+      expect(game.round['rules'], 'competitive');
+      await game.action(1, 'rules');
+      final pending = game.state.dialogs.single;
+      await game.action(2, 'start');
+      expect(game.state.dialogs, isEmpty);
+      await game.choose(1, pending, 'dealer');
+      expect(game.round['rules'], 'competitive');
+      await game.action(1, 'rules');
+      expect(game.state.dialogs, isEmpty);
+    },
+  );
+
+  test('messages stay in chat and never trigger game actions', () async {
     final game = await _Game.load();
     addTearDown(game.dispose);
-    await game.command(2, '/rules dealer');
+    game.sent.clear();
+    for (final text in [
+      '/deal',
+      '!deal',
+      '/rules dealer',
+      '/help',
+      '!scores',
+    ]) {
+      expect(await game.event(MessageRequest(text), 1), isFalse);
+    }
+    expect(game.round['phase'], 'ready');
     expect(game.round['rules'], 'competitive');
-    await game.command(1, '/rules dealer');
-    expect(game.round['rules'], 'dealer');
-    await game.command(1, '/deal');
-    await game.command(1, '/rules competitive');
-    expect(game.round['rules'], 'dealer');
+    expect(game.sent, isEmpty);
+    await game.action(1, 'start');
+    final before = game.round;
+    for (final text in ['/hit', '!stand', '/stay']) {
+      expect(await game.event(MessageRequest(text), 1), isFalse);
+    }
+    expect(game.round, before);
   });
 
   test(
@@ -263,12 +314,7 @@ void main() {
         3,
       );
       expect(game.seats, hasLength(2));
-      expect(
-        game.toolbars[3]!.actions
-            .firstWhere((a) => a.id == 'blackjack_hit')
-            .enabled,
-        isFalse,
-      );
+      expect(game.actions(3), isEmpty);
       game.players.remove(1);
       game.plugin.eventSystem.runLeaveCallback(
         1,
@@ -277,9 +323,9 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 100));
       expect(game.seats.first['status'], 'left');
       expect(game.round['turn'], 2);
-      await game.command(2, '/stand');
+      await game.action(2, 'stand');
       expect(game.round['phase'], 'finished');
-      await game.command(2, '/deal');
+      await game.action(2, 'start');
       expect(game.seats.map((seat) => seat['id']), [2, 3]);
     },
   );
@@ -296,7 +342,7 @@ void main() {
         dealer: ['club-8', 'club-6'],
       ),
     );
-    await game.command(1, '/stand');
+    await game.action(1, 'stand');
     final saved = Map<String, dynamic>.from(game.round);
     game.dispose();
     final restored = await _Game.load(saved: saved);
@@ -304,7 +350,7 @@ void main() {
     expect(restored.round['turn'], 2);
     expect(restored.round['deck'], ['spade-2', 'spade-3']);
     expect(restored.round['rules'], 'dealer');
-    await restored.command(2, '/hit');
+    await restored.action(2, 'hit');
     expect(restored.seats.last['hand'], ['diamond-10', 'diamond-9', 'spade-2']);
     expect(restored.round['phase'], 'finished');
   });
@@ -320,9 +366,11 @@ void main() {
       ),
     );
     addTearDown(game.dispose);
-    await game.command(1, '/hit');
+    expect(game.toolbars[1]!.boardHints!.moves, isEmpty);
+    expect(game.actions(1), ['Stand']);
+    await game.action(1, 'hit');
     expect(game.round['turn'], 2);
-    await game.command(2, '/stand');
+    await game.action(2, 'stand');
     expect(game.round['phase'], 'finished');
   });
 
@@ -340,8 +388,8 @@ void main() {
         ),
       );
       addTearDown(game.dispose);
-      await game.command(1, '/hit');
-      await game.command(1, '/hit');
+      await game.action(1, 'hit');
+      await game.action(1, 'hit');
       expect(game.seats.first['hand'], [
         'heart-10',
         'club-5',
@@ -365,6 +413,7 @@ void main() {
 
   test('dragging the deck uses the same turn rules as the toolbar', () async {
     final game = await _Game.load(
+      ids: [1, 2, 3],
       saved: _round(
         hands: [
           ['heart-10', 'club-5'],
@@ -374,34 +423,29 @@ void main() {
       ),
     );
     addTearDown(game.dispose);
-    expect(
-      await game.event(
-        ObjectsMoved(
-          '',
-          [0],
-          const VectorDefinition(0, 0),
-          const VectorDefinition(0, 1),
-        ),
-        2,
-      ),
-      isTrue,
-    );
+    const deck = VectorDefinition.zero;
+    const first = VectorDefinition(0, 1);
+    const second = VectorDefinition(0, 2);
+    BoardHints hints(int id) => game.toolbars[id]!.boardHints!;
+    expect(hints(1).canDrag(deck, 0), isTrue);
+    expect(hints(1).canDrag(deck, 1), isFalse);
+    expect(hints(1).canDrag(first, 0), isFalse);
+    expect(hints(1).target(deck, 0, first), 'move');
+    expect(hints(1).target(deck, 0, second), isNull);
+    expect(hints(2).moves, isEmpty);
+    expect(hints(3).moves, isEmpty);
+    game.sent.clear();
+    expect(await game.event(ObjectsMoved('', [0], deck, first), 2), isTrue);
     expect(game.round['deck'], ['spade-6', 'spade-3']);
-    expect(
-      await game.event(
-        ObjectsMoved(
-          '',
-          [0],
-          const VectorDefinition(0, 0),
-          const VectorDefinition(0, 1),
-        ),
-        1,
-      ),
-      isTrue,
-    );
+    expect(game.sent.whereType<ToolbarUpdated>(), isEmpty);
+    expect(await game.event(ObjectsMoved('', [0], deck, first), 1), isTrue);
     expect(game.seats.first['status'], 'stood');
     expect(game.round['turn'], 2);
     expect(game.seats.first['hand'], hasLength(3));
+    expect(hints(1).moves, isEmpty);
+    expect(hints(2).target(deck, 0, second), 'move');
+    expect(hints(2).target(deck, 0, first), isNull);
+    expect(game.sent.whereType<ToolbarUpdated>(), hasLength(2));
   });
 
   test(
@@ -474,6 +518,7 @@ class _Game implements PluginServerInterface {
   late RustSetonixPlugin plugin;
   final toolbars = <int, GameToolbar>{};
   final sent = <PlayableWorldEvent>[];
+  int? dialogTarget;
 
   Map<String, dynamic> get round =>
       (jsonDecode(storage) as Map)['round'] as Map<String, dynamic>;
@@ -499,8 +544,21 @@ class _Game implements PluginServerInterface {
     return game;
   }
 
-  Future<void> command(int id, String text) async {
-    expect(await event(MessageRequest(text), id), isTrue);
+  Iterable<String> actions(int id) {
+    final buttons = toolbars[id]!.actions;
+    expect(buttons.every((a) => a.enabled && a.showInToolbar), isTrue);
+    return buttons.map((a) => a.label);
+  }
+
+  Future<void> action(int id, String name) async {
+    expect(await event(ToolbarActionRequest('blackjack_$name'), id), isTrue);
+  }
+
+  Future<void> choose(int id, GameDialog dialog, String button) async {
+    await event(
+      DialogCloseRequest(dialog.id, GameDialogValue(const {}, button)),
+      id,
+    );
   }
 
   Future<bool> event(WorldEvent input, int source) async {
@@ -521,6 +579,7 @@ class _Game implements PluginServerInterface {
   @override
   Future<void> sendEvent(PlayableWorldEvent event, {int target = 0}) async {
     sent.add(event);
+    if (event is DialogOpened) dialogTarget = target;
     if (queued &&
         event is ServerWorldEvent &&
         event is! ToolbarUpdated &&

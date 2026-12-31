@@ -8,9 +8,16 @@ Offset constrainBoardCamera(
   Offset position, {
   double topInset = 0,
   double bottomInset = 0,
+  bool allowReposition = false,
 }) {
   double constrain(double value, double start, double end, double extent) {
-    if (extent >= end - start) return (start + end) / 2;
+    if (extent >= end - start) {
+      // A fitted board can be dragged through the unused viewport space.
+      if (allowReposition) {
+        return value.clamp(end - extent / 2, start + extent / 2);
+      }
+      return (start + end) / 2;
+    }
     return value.clamp(start + extent / 2, end - extent / 2);
   }
 

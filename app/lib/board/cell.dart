@@ -42,6 +42,7 @@ class GameCell extends PositionComponent
   List<Effect>? _effects;
   bool _rendering = false;
   bool _needsRefresh = true;
+  bool _hasMarkers = false;
 
   GameCell({super.size, super.position});
 
@@ -52,6 +53,11 @@ class GameCell extends PositionComponent
   @override
   void update(double dt) {
     super.update(dt);
+    if (!_hasMarkers && game.hints != null) {
+      _hasMarkers = true;
+      add(_CellMarkers(this, false));
+      add(_CellMarkers(this, true));
+    }
     final effects = _effects;
     if (effects != null) {
       _selectionComponent.removeWhere((e) => e is Effect);
@@ -160,9 +166,13 @@ class GameCell extends PositionComponent
     final state = bloc.state;
     final from = toGlobalDefinition(state);
     final cell = state.table.cells[from.position];
-    final object = cell?.objects.singleOrNull;
+    final controlled = game.hasMoveRules;
+    final object = controlled
+        ? cell?.objects.firstOrNull
+        : cell?.objects.singleOrNull;
     if (object == null ||
-        object.hidden ||
+        !game.canDrag(from.position, 0) ||
+        (!controlled && object.hidden) ||
         cell?.merge != null ||
         !state.isCellVisible(from)) {
       return null;
@@ -170,6 +180,37 @@ class GameCell extends PositionComponent
     final piece = children.whereType<_GameCellObjectComponent>().singleOrNull;
     if (piece == null || piece.isRemoving) return null;
     return PieceDrag._(this, piece, from, object, event);
+  }
+
+  bool moveFrom(VectorDefinition from, int index) {
+    final state = bloc.state;
+    final to = toDefinition();
+    if (game.moveTarget(from, index, to) == null) return false;
+    final cell = state.table.cells[from];
+    if (cell == null || index < 0 || index >= cell.objects.length) return false;
+    if (cell.objects.length == 1 &&
+        cell.merge == null &&
+        state.table.cells[to]?.merge == null &&
+        !cell.objects.first.hidden) {
+      final source = grid.children.whereType<GameCell>().firstWhereOrNull(
+        (c) => c.toDefinition() == from,
+      );
+      final piece = source?.children
+          .whereType<_GameCellObjectComponent>()
+          .firstOrNull;
+      if (source != null && piece?.sprite != null) {
+        game.preview = MovePreview._(source, this, piece!, game.hints);
+      }
+    }
+    bloc.process(ObjectsMoved(state.tableName, [index], from, to));
+    if (state.selectedCell != null) {
+      if (state.switchCellOnMove) {
+        bloc.process(CellSwitched(to));
+      } else {
+        bloc.process(HandChanged.hide());
+      }
+    }
+    return true;
   }
 
   void _fadeIn() => _updateEffects([
@@ -181,13 +222,18 @@ class GameCell extends PositionComponent
   ]);
   @override
   void onHoverEnter() {
+    if (game.dragging != null &&
+        game.hasMoveRules &&
+        game.targetMarker(toDefinition()) == null) {
+      return;
+    }
     if (!isSelected) {
       _fadeIn();
     }
   }
 
   @override
-  void onDragOver(HandItem handItem) => _fadeIn();
+  void onDragOver(HandItem handItem) => onHoverEnter();
 
   void _fadeOut() =>
       _updateEffects([OpacityEffect.fadeOut(EffectController(duration: 0.2))]);
@@ -208,6 +254,8 @@ class GameCell extends PositionComponent
 
   @override
   void onPrimaryTap() {
+    final from = bloc.state.selectedCell;
+    if (from != null && moveFrom(from, 0)) return;
     if (isSelected) {
       bloc.process(HandChanged.hide());
     } else {
@@ -215,8 +263,9 @@ class GameCell extends PositionComponent
     }
   }
 
-  VectorDefinition toDefinition() =>
-      (position.clone()..divide(grid.cellSize)).toDefinition();
+  late final _definition = (position.clone()..divide(grid.cellSize))
+      .toDefinition();
+  VectorDefinition toDefinition() => _definition;
 
   GlobalVectorDefinition toGlobalDefinition(ClientWorldState state) =>
       GlobalVectorDefinition.fromLocal(state.tableName, toDefinition());
@@ -256,7 +305,7 @@ class GameCell extends PositionComponent
               ? state.colorScheme.secondary
               : state.colorScheme.error
         : state.colorScheme.primary;
-    if (selected) {
+    if (selected && game.hints == null) {
       _updateEffects([
         OpacityEffect.fadeIn(EffectController(duration: 0.2)),
         ColorEffect(color, EffectController(duration: 0.2)),
@@ -368,7 +417,7 @@ class GameCell extends PositionComponent
         final targetTile = targetCell?.tiles.lastOrNull;
 
         if (targetTile != null) {
-          final component = _GameCellTileComponent(paint: paint, priority: 0);
+          final component = _GameCellTileComponent(paint: paint, priority: -1);
           component.sprite =
               await state.assetManager.loadBoardSprite(
                 targetTile.asset,
@@ -389,7 +438,7 @@ class GameCell extends PositionComponent
         }
       }
     } else if (tile != null) {
-      final component = _GameCellTileComponent(paint: paint, priority: 0);
+      final component = _GameCellTileComponent(paint: paint, priority: -1);
       component.sprite =
           await state.assetManager.loadBoardSprite(tile.asset, tile.tile) ??
           game.blankSprite;
@@ -486,7 +535,11 @@ class GameCell extends PositionComponent
       final bounds = cellRect.inflate(1);
       if (bounds.contains(cRect.topLeft) &&
           bounds.contains(cRect.bottomRight)) {
-        final component = _GameCellObjectComponent(paint: paint, priority: 1);
+        // A dragged piece fades independently of the tile beneath it.
+        final component = _GameCellObjectComponent(
+          paint: Paint()..isAntiAlias = false,
+          priority: 1,
+        );
         final sprite =
             await state.assetManager.loadFigureSprite(
               object.asset,
@@ -543,6 +596,7 @@ class GameCell extends PositionComponent
 
   @override
   void onContextMenu(Vector2 position) {
+    if (game.hasMoveRules && !bloc.state.world.toolbar.editable) return;
     game.showContextMenu(
       contextMenuBuilder: (context, onClose) =>
           AdaptiveTextSelectionToolbar.buttonItems(
@@ -710,6 +764,84 @@ class GameCell extends PositionComponent
   }
 }
 
+/// Hold a local drop until both sprites have caught up with the host's cells.
+/// A rejected or interrupted move must never block the next interaction.
+class MovePreview {
+  final GameCell _source, _target;
+  final Sprite sprite;
+  final Vector2 size;
+  final BoardHints? _hints;
+  double _time = 0;
+
+  MovePreview._(this._source, this._target, SpriteComponent piece, this._hints)
+    : sprite = piece.sprite!,
+      size = piece.size.clone();
+
+  VectorDefinition get to => _target.toDefinition();
+  VectorDefinition get from => _source.toDefinition();
+
+  // The next turn can already be playable while the old sprites are loading.
+  bool get awaitingUpdate => _hints == _source.game.hints;
+
+  bool finished(double dt) {
+    _time += dt;
+    if (_time >= 2 || !_source.isMounted || !_target.isMounted) return true;
+    if (_source._needsRefresh ||
+        _target._needsRefresh ||
+        _source._rendering ||
+        _target._rendering) {
+      return false;
+    }
+    return !awaitingUpdate ||
+        (_source._currentObjects?.isEmpty == true &&
+            _target._currentObjects?.isNotEmpty == true);
+  }
+}
+
+/// A separate pass on each side of the pieces keeps a fill below a figure
+/// while rings and icons can still appear above it.
+class _CellMarkers extends Component {
+  final GameCell cell;
+  final bool foreground;
+
+  _CellMarkers(this.cell, this.foreground)
+    : super(priority: foreground ? 3 : 0);
+
+  @override
+  void render(Canvas canvas) {
+    final game = cell.game;
+    final hints = game.hints;
+    if (hints == null || cell.size.isZero()) return;
+    final position = cell.toDefinition();
+    void paint(String? key) {
+      if (key == null) return;
+      game.markers.paint(
+        canvas,
+        cell.size.toSize(),
+        key,
+        foreground: foreground,
+        highContrast: game.settingsCubit.state.highContrast,
+      );
+    }
+
+    paint(hints.markerAt(position));
+    if (game.preview == null &&
+        (game.dragging?.$1 ?? game.bloc.state.selectedCell) == position) {
+      paint('selection');
+    }
+    paint(game.targetMarker(position));
+    final pending = game.preview;
+    if (foreground && pending != null && pending.to == position) {
+      pending.sprite.render(
+        canvas,
+        position: cell.size / 2,
+        size: pending.size,
+        anchor: Anchor.center,
+      );
+    }
+  }
+}
+
 /// A local preview only. The normal move event commits the drop, if allowed.
 class PieceDrag {
   final GameCell _source;
@@ -719,10 +851,17 @@ class PieceDrag {
   final PointerDownEvent _down;
   GameCell? _target;
   bool _moving = false;
+  SpriteComponent? _ghost;
+  final BoardHints? _hints;
 
-  PieceDrag._(this._source, this._piece, this._from, this._object, this._down);
+  PieceDrag._(this._source, this._piece, this._from, this._object, this._down)
+    : _hints = _source.game.hints;
 
   int get pointer => _down.pointer;
+  bool get isCurrent =>
+      _piece.isMounted &&
+      _from.table == _source.bloc.state.tableName &&
+      _hints == _source.game.hints;
 
   // Use tap slop, since a whole cell on a phone can be smaller than pan slop.
   bool accepts(int id, Offset point) =>
@@ -736,8 +875,19 @@ class PieceDrag {
     if (!_moving) {
       _moving = true;
       _source.priority = 101; // Above merged cells.
+      if (_hints?.moves != null) {
+        _source.game.dragging = (_from.position, 0);
+        _ghost = SpriteComponent(
+          sprite: _piece.sprite,
+          size: _piece.size,
+          anchor: Anchor.center,
+          priority: 4,
+        );
+        _source.add(_ghost!);
+        _piece.opacity = 0.4;
+      }
     }
-    _piece.position =
+    (_ghost ?? _piece).position =
         _source.game.camera.globalToLocal(point) - _source.position;
     if (_target == target) return;
     _target?.onHoverExit();
@@ -749,16 +899,26 @@ class PieceDrag {
     if (!_moving) return;
     _target?.onHoverExit();
     _source.priority = 0;
-    _piece.position = _source.size / 2;
-    if (target == null || target == _source || !_piece.isMounted) return;
+    if (_ghost != null) {
+      _ghost!.removeFromParent();
+      _source.game.dragging = null;
+      _piece.opacity = 1;
+    } else {
+      _piece.position = _source.size / 2;
+    }
+    if (target == null || target == _source || !isCurrent) return;
     final state = _source.bloc.state;
     final cell = state.table.cells[_from.position];
-    if (state.tableName != _from.table ||
-        cell?.objects.singleOrNull != _object ||
+    if (cell?.objects.firstOrNull != _object ||
         cell?.merge != null ||
         !state.isCellVisible(_from)) {
       return;
     }
+    if (_hints?.moves != null) {
+      target.moveFrom(_from.position, 0);
+      return;
+    }
+    if (cell?.objects.length != 1) return;
     _source.bloc.process(
       ObjectsMoved(_from.table, [0], _from.position, target.toDefinition()),
     );
@@ -767,6 +927,18 @@ class PieceDrag {
 
 class _GameCellObjectComponent extends SpriteComponent {
   _GameCellObjectComponent({super.paint, super.priority});
+
+  @override
+  void render(Canvas canvas) {
+    final cell = parent as GameCell;
+    final pending = cell.game.preview;
+    if (pending != null &&
+        (pending.from == cell.toDefinition() ||
+            pending.to == cell.toDefinition())) {
+      return;
+    }
+    super.render(canvas);
+  }
 }
 
 class _GameCellTileComponent extends SpriteComponent {

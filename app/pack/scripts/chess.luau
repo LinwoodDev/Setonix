@@ -67,7 +67,10 @@ end
 
 function Chess.check(position, color)
   for s, piece in pairs(position.board) do
-    if piece == color .. "k" then return Chess.attacked(position, s, other(color)) end
+    if piece == color .. "k" then
+      local attacked, attacker = Chess.attacked(position, s, other(color))
+      return attacked, attacker, s
+    end
   end
   return true -- Missing kings are never legal positions.
 end
@@ -176,12 +179,11 @@ local function candidateMoves(position, origin)
   return candidates
 end
 
-function Chess.moves(position, firstOnly)
+function Chess.moves(position)
   local legal = {}
   for _, move in ipairs(candidateMoves(position)) do
     if not Chess.check(Chess.apply(position, move), position.turn) then
       table.insert(legal, move)
-      if firstOnly then break end
     end
   end
   return legal
@@ -268,6 +270,12 @@ local Match
 local TableRef
 local Rendered = {}
 local Departed = {}
+local Toolbars = {}
+local Empty = {}
+local MoveRows, CheckMarkers
+local Claim
+local Dialogs = {}
+local DialogSerial = 0
 local ActionLock = {busy = false}
 local refresh
 local function colorName(color) return color == "w" and "White" or "Black" end
@@ -280,8 +288,27 @@ local function online(excluded)
 end
 local function owns(id, color) return Match.seats[color] == id end
 local function participant(id) return owns(id, "w") or owns(id, "b") end
+local function bothSeated() return Match.seats.w ~= nil and Match.seats.b ~= nil end
+local function playerColor(id) return Match.hotseat and Match.position.turn or (owns(id, "w") and "w" or "b") end
 local function reply(id, message) Setonix.player(id):sendMessage(message) end
 local function save() Setonix.storage.set(StorageKey, Match) end
+local function closeDialog(id)
+  local dialog = Dialogs[id]
+  if not dialog then return end
+  Dialogs[id] = nil
+  Setonix.send(Setonix.server.events.dialogsClosed({dialog.id}), id)
+end
+local function closeDialogs()
+  for id in pairs(Dialogs) do closeDialog(id) end
+end
+local function ask(id, kind, title, actions)
+  closeDialog(id)
+  -- A delayed response must not apply to a later decision of the same kind.
+  DialogSerial += 1
+  local key = "chess_" .. kind .. "_" .. DialogSerial
+  Dialogs[id] = {id = key, kind = kind}
+  Setonix.send(Setonix.server.events.dialogOpened({id = key, title = title, actions = actions}), id)
+end
 local function matchesCell(cell, objects)
   local current = cell and cell.objects or {}
   if #current ~= #objects then return false end
@@ -291,15 +318,16 @@ local function matchesCell(cell, objects)
   if type(asset) == "table" then asset = asset.namespace .. ":" .. asset.id end
   return not object.hidden and asset == objects[1].asset and object.variation == objects[1].variation
 end
+local function figure(piece)
+  local color = string.sub(piece, 1, 1) == "w" and "white" or "black"
+  return Setonix.object(Setonix.namespace() .. ":chess_" .. color, {variation = Names[string.sub(piece, 2)]})
+end
 local function render(initialCells)
   for y = 1, 8 do for x = 1, 8 do
     local s = square(x, y)
     local piece = Match.position.board[s]
     if Rendered[s] ~= (piece or false) then
-      local objects = {}
-      if piece then table.insert(objects, Setonix.object(Setonix.namespace() .. ":chess_" .. (string.sub(piece, 1, 1) == "w" and "white" or "black"), {
-        variation = Names[string.sub(piece, 2)],
-      })) end
+      local objects = piece and {figure(piece)} or {}
       local cell = TableRef:cell(x, y)
       if not initialCells or not matchesCell(initialCells[cell:key()], objects) then cell:setObjects(objects) end
       Rendered[s] = piece or false
@@ -307,18 +335,65 @@ local function render(initialCells)
   end end
 end
 local function finish(result)
+  closeDialogs()
   Match.phase, Match.result, Match.pending, Match.offer = "finished", result, nil, nil
   Match.votes = {}
   Setonix.server.broadcast(result)
 end
+-- A player can declare a legal intended move without playing it. Show one
+-- qualifying move in the confirmation, and only search when a claim is near.
+local function availableClaim(position, moves)
+  if (Match.repetitions[Chess.key(position)] or 0) >= 3 then return {reason = "threefold repetition"} end
+  if position.halfmove >= 100 then return {reason = "the fifty-move rule"} end
+  local repeated = false
+  for key, count in pairs(Match.repetitions) do
+    if count >= 2 and string.sub(key, 1, 1) == other(position.turn) then repeated = true; break end
+  end
+  if position.halfmove < 99 and not repeated then return nil end
+  for _, move in ipairs(moves) do
+    local next = Chess.apply(position, move)
+    if next.halfmove >= 100 then return {reason = "the fifty-move rule", move = move} end
+    if repeated and (Match.repetitions[Chess.key(next)] or 0) >= 2 then
+      return {reason = "threefold repetition", move = move}
+    end
+  end
+  return nil
+end
+-- Build the projection once per position. The move handler still validates
+-- the player's seat and the submitted move against the authoritative board.
+local function updateHints(position, moves, checkedKing)
+  local bySquare = {}
+  MoveRows = {}
+  for _, move in ipairs(moves) do
+    -- The four promotion choices share one destination on the board.
+    if move.promotion and move.promotion ~= "q" then continue end
+    local row = bySquare[move.from]
+    if not row then
+      row = {from = TableRef:cell(coordinates(move.from)), targets = {}}
+      bySquare[move.from] = row
+      table.insert(MoveRows, row)
+    end
+    local capture = move.enPassant or position.board[move.to] ~= nil
+    table.insert(row.targets, {
+      cell = TableRef:cell(coordinates(move.to)),
+      marker = capture and "capture" or "move",
+    })
+  end
+  CheckMarkers = checkedKing and {{cell = TableRef:cell(coordinates(checkedKing)), marker = "check"}} or Empty
+end
 local function adjudicate()
   local position = Match.position
-  local moves = Chess.moves(position, true)
+  local moves = Chess.moves(position)
+  local check, _, king = Chess.check(position, position.turn)
+  updateHints(position, moves, check and king)
+  if Match.phase ~= "playing" then return end
+  Claim = nil
   if #moves == 0 then
-    finish(Chess.check(position, position.turn) and (colorName(other(position.turn)) .. " wins by checkmate.") or "Draw by stalemate.")
+    finish(check and (colorName(other(position.turn)) .. " wins by checkmate.") or "Draw by stalemate.")
   elseif Chess.insufficient(position) then finish("Draw by insufficient material.")
   elseif (Match.repetitions[Chess.key(position)] or 0) >= 5 then finish("Draw by fivefold repetition.")
-  elseif position.halfmove >= 150 then finish("Draw by the seventy-five-move rule.") end
+  elseif position.halfmove >= 150 then finish("Draw by the seventy-five-move rule.")
+  else Claim = availableClaim(position, moves) end
 end
 local function reconcile(excluded)
   local ids = online(excluded)
@@ -334,22 +409,24 @@ local function reconcile(excluded)
       changed = true
       Match.votes[tostring(Match.seats[color])] = nil
       Match.seats[color] = nil
-      if Match.offer == color then Match.offer = nil end
+      Match.offer = nil
     end
   end
   if Match.hotseat and #ids > 0 and Match.seats.w == nil and Match.seats.b == nil then
     changed = true
     Match.seats.w, Match.seats.b = ids[1], ids[1]
   end
+  if changed then closeDialogs() end
   return changed
 end
 local function canMove(id)
   if Match.phase ~= "playing" then reply(id, "The game has ended. Choose Rematch."); return false end
-  if not Match.seats.w or not Match.seats.b then reply(id, "Waiting for both seats. Choose Join White or Join Black."); return false end
+  if not bothSeated() then reply(id, "Waiting for both players."); return false end
   if not owns(id, Match.position.turn) then reply(id, "It is " .. colorName(Match.position.turn) .. "'s turn."); return false end
   return true
 end
 local function commit(move)
+  closeDialogs()
   local color = Match.position.turn
   if Match.offer and Match.offer ~= color then Match.offer = nil end
   Match.position = Chess.apply(Match.position, move)
@@ -360,7 +437,19 @@ local function commit(move)
   adjudicate()
   render()
 end
-local function move(id, from, to, promotion)
+local function choosePiece(id)
+  if not Match.pending or not canMove(id) then return end
+  local actions = {}
+  for _, kind in ipairs(Promotions) do
+    table.insert(actions, {
+      id = kind,
+      label = string.gsub(Names[kind], "^%l", string.upper),
+      figure = figure(Match.position.turn .. kind),
+    })
+  end
+  ask(id, "promote", "Promote the pawn on " .. Match.pending.to .. " to…", actions)
+end
+local function move(id, from, to)
   if not canMove(id) then return end
   if Match.pending then reply(id, "Choose a promotion piece before moving again."); return end
   if not coordinates(from) or not coordinates(to) then reply(id, "Use squares such as e2 and e4."); return end
@@ -371,11 +460,7 @@ local function move(id, from, to, promotion)
   if from == to then reply(id, "Choose a different square."); return end
   if target and string.sub(target, 1, 1) == position.turn then reply(id, "You already have a piece on " .. to .. "."); return end
   local kind = string.sub(piece, 2)
-  local canPromote = kind == "p" and string.match(to, "[18]$") ~= nil
-  if promotion and not canPromote then
-    reply(id, "Only a pawn reaching the last rank can promote."); return
-  end
-  local candidate, unsafe, attacker = Chess.find(position, from, to, promotion, true)
+  local candidate, unsafe, attacker = Chess.find(position, from, to, nil, true)
   if kind == "k" and attacker then
     local name = Names[string.sub(position.board[attacker], 2)]
     reply(id, colorName(other(position.turn)) .. "'s " .. name .. " on " .. attacker .. " attacks " .. to .. ".")
@@ -383,15 +468,12 @@ local function move(id, from, to, promotion)
   end
   if unsafe then reply(id, "That move would leave your king in check."); return end
   if not candidate then reply(id, "That " .. Names[kind] .. " cannot move to " .. to .. "."); return end
-  if candidate.promotion and not promotion then Match.pending = {from = from, to = to}
+  if candidate.promotion then
+    closeDialogs()
+    Match.pending = {from = from, to = to}
+    choosePiece(id)
   else commit(candidate) end
   return true
-end
-local function promote(id, kind)
-  if not canMove(id) then return end
-  if not Match.pending or not table.find(Promotions, kind) then reply(id, "No promotion is awaiting that choice."); return end
-  local candidate = Chess.find(Match.position, Match.pending.from, Match.pending.to, kind)
-  if candidate then commit(candidate) end
 end
 local function join(id, color)
   if Match.seats[color] == id then return end
@@ -401,24 +483,18 @@ local function join(id, color)
   Match.seats[color] = id
 end
 local function draw(id)
-  if Match.phase ~= "playing" or not participant(id) or Match.pending then return end
-  local color = owns(id, "w") and "w" or "b"
-  if Match.hotseat or Match.offer == other(color) then finish("Draw by agreement.")
-  else Match.offer = color end
-end
-local function claim(id, from, to, promotion)
-  if not canMove(id) or Match.pending then return end
-  local position = Match.position
-  local repetitions = Match.repetitions[Chess.key(position)] or 0
-  if from then
-    local candidate = Chess.find(position, from, to, promotion)
-    if not candidate then reply(id, "A draw claim must specify a legal move."); return end
-    position = Chess.apply(position, candidate)
-    repetitions = (Match.repetitions[Chess.key(position)] or 0) + 1
+  if Match.phase ~= "playing" or not participant(id) or Match.pending or not bothSeated() then return false end
+  if Match.hotseat then
+    ask(id, "draw", "Agree to a draw?", {{id = "accept", label = "Agree"}})
+    return false
   end
-  if repetitions >= 3 then finish("Draw claimed by threefold repetition.")
-  elseif position.halfmove >= 100 then finish("Draw claimed by the fifty-move rule.")
-  else reply(id, "No threefold repetition or fifty-move draw can be claimed.") end
+  if Match.offer and owns(id, Match.offer) then return false end
+  local newOffer = Match.offer == nil
+  Match.offer = Match.offer or playerColor(id)
+  ask(Match.seats[other(Match.offer)], "draw", colorName(Match.offer) .. " offers a draw", {
+    {id = "decline", label = "Decline"}, {id = "accept", label = "Accept"},
+  })
+  return newOffer
 end
 local function rematch(id)
   if Match.phase ~= "finished" or not participant(id) then return end
@@ -428,51 +504,69 @@ local function rematch(id)
     Match.phase, Match.result, Match.pending, Match.offer = "playing", nil, nil, nil
     Match.history, Match.votes = {}, {}
     Match.repetitions = {[Chess.key(Match.position)] = 1}
+    adjudicate()
     render()
   end
 end
-local function help(id)
-  reply(id, "Chess: drag a piece, or /move e2e4. /move e7e8q promotes. /white and /black claim free seats. /resign, /draw, /claim [e2e4], /rematch. Read the Chess note for the current turn and controls.")
+local function actionsFor(id, active)
+  local actions = {}
+  local function add(name, label)
+    table.insert(actions, Setonix.toolbarAction("chess_" .. name, label))
+  end
+  if not participant(id) then
+    if not Match.seats.w then add("white", "Join White") end
+    if not Match.seats.b then add("black", "Join Black") end
+  elseif Match.phase == "finished" then
+    if not Match.votes[tostring(id)] then add("rematch", "Rematch") end
+  else
+    if Match.pending then
+      if active then add("promote", "Choose piece") end
+    elseif bothSeated() then
+      if not Match.offer then add("draw", "Offer draw")
+      elseif owns(id, other(Match.offer)) then add("draw", "Respond to draw") end
+      if active and Claim then add("claim", "Claim draw") end
+    end
+    add("resign", "Resign")
+  end
+  return actions
+end
+local function toolbarChanged(previous, actions, moves)
+  if not previous or previous.boardHints.moves ~= moves or previous.boardHints.markers ~= CheckMarkers then return true end
+  if #previous.actions ~= #actions then return true end
+  for i, action in ipairs(actions) do
+    local old = previous.actions[i]
+    if old.id ~= action.id or old.label ~= action.label then return true end
+  end
+  return false
 end
 refresh = function(excluded)
   reconcile(excluded)
   local position = Match.position
   for _, id in ipairs(online(excluded)) do
-    local active = Match.phase == "playing" and owns(id, position.turn) and Match.seats.w ~= nil and Match.seats.b ~= nil
-    local actions = {
-      Setonix.toolbarAction("chess_white", "Join White", Match.seats.w == nil and not participant(id)),
-      Setonix.toolbarAction("chess_black", "Join Black", Match.seats.b == nil and not participant(id)),
-      Setonix.toolbarAction("chess_resign", "Resign", Match.phase == "playing" and participant(id)),
-      Setonix.toolbarAction("chess_draw", Match.offer and "Accept / offer draw" or "Offer draw", Match.phase == "playing" and participant(id) and not Match.pending),
-      Setonix.toolbarAction("chess_claim", "Claim draw", active and not Match.pending and (position.halfmove >= 100 or (Match.repetitions[Chess.key(position)] or 0) >= 3)),
-      Setonix.toolbarAction("chess_rematch", "Rematch", Match.phase == "finished" and participant(id)),
-    }
-    for _, kind in ipairs(Promotions) do
-      table.insert(actions, Setonix.toolbarAction("chess_promote_" .. kind, "Promote to " .. Names[kind], active and Match.pending ~= nil, Match.pending ~= nil))
+    local active = Match.phase == "playing" and owns(id, position.turn) and bothSeated()
+    local actions = actionsFor(id, active)
+    local moves = active and not Match.pending and MoveRows or Empty
+    if toolbarChanged(Toolbars[id], actions, moves) then
+      local hints = {table = Match.tableName, moves = moves, markers = CheckMarkers}
+      local toolbar = {editable = false, actions = actions, boardHints = hints}
+      Setonix.player(id):setToolbar(toolbar)
+      Toolbars[id] = toolbar
     end
-    Setonix.player(id):setToolbar({editable = false, actions = actions})
   end
   local lines = {"# Chess", ""}
   for _, color in ipairs({"w", "b"}) do
     table.insert(lines, "**" .. colorName(color) .. ":** " .. (Match.seats[color] and "Player " .. Match.seats[color] or "Open seat"))
   end
   table.insert(lines, "")
-  if Match.phase == "finished" then table.insert(lines, "**" .. Match.result .. "**")
+  if Match.phase == "finished" then
+    table.insert(lines, "**" .. Match.result .. "**")
+    if next(Match.votes) then table.insert(lines, "Waiting for the other player to agree to a rematch.") end
   else
-    table.insert(lines, "**" .. colorName(position.turn) .. " to move" .. (Chess.check(position, position.turn) and " — check!" or "") .. "**")
-    if not Match.seats.w or not Match.seats.b then table.insert(lines, "Waiting for both players. Claim a free seat to resume.") end
-    if Match.pending then
-      table.insert(lines, "Choose a promotion: [Queen](action:chess_promote_q) [Rook](action:chess_promote_r) [Bishop](action:chess_promote_b) [Knight](action:chess_promote_n)")
-    end
+    table.insert(lines, "**" .. colorName(position.turn) .. " to move" .. (#CheckMarkers > 0 and " — check!" or "") .. "**")
+    if not bothSeated() then table.insert(lines, "Waiting for both players.") end
+    if Match.pending then table.insert(lines, "Promotion pending on " .. Match.pending.to .. ".") end
     if Match.offer then table.insert(lines, colorName(Match.offer) .. " offers a draw.") end
   end
-  table.insert(lines, "")
-  table.insert(lines, "[Join White](action:chess_white) [Join Black](action:chess_black)")
-  table.insert(lines, "[Resign](action:chess_resign) [Offer / accept draw](action:chess_draw) [Claim draw](action:chess_claim) [Rematch](action:chess_rematch)")
-  table.insert(lines, "")
-  table.insert(lines, "Drag a piece to move, or use `/move e2e4`. Promotion requires a choice; `/move e7e8n` promotes to a knight. Single-player games use local hot-seat play. Multiplayer games have two seats and spectators. Disconnected seats become available; the position is kept.")
-  table.insert(lines, "")
-  table.insert(lines, "Castling, en passant and king safety are enforced. Threefold repetition and 50 moves without a pawn move or capture can be claimed using `/claim`, or `/claim e2e4` for an intended move. Fivefold repetition and 75 moves end the game automatically. Standard insufficient-material positions are detected; other dead positions can be agreed drawn.")
   if #Match.history > 0 then
     local recent = {}
     for index = math.max(1, #Match.history - 11), #Match.history do table.insert(recent, Match.history[index]) end
@@ -488,14 +582,9 @@ local function action(handler)
     if handler(event) ~= false or seatsChanged then refresh() end
   end, ActionLock)
 end
-local function parseMove(arguments)
-  local text = string.lower(table.concat(arguments, ""))
-  local from, to, promotion = string.match(text, "^([a-h][1-8])([a-h][1-8])([qrbn]?)$")
-  return from, to, promotion ~= "" and promotion or nil
-end
 local function resign(id)
   if Match.phase ~= "playing" or not participant(id) then return end
-  local color = Match.hotseat and Match.position.turn or (owns(id, "w") and "w" or "b")
+  local color = playerColor(id)
   local winner = other(color)
   local canMate = false
   for _, piece in pairs(Match.position.board) do
@@ -507,33 +596,51 @@ end
 for name, handler in pairs({
   white = function(event) join(event.source, "w") end,
   black = function(event) join(event.source, "b") end,
-  resign = function(event) resign(event.source) end,
-  draw = function(event) draw(event.source) end,
-  claim = function(event) claim(event.source) end,
+  promote = function(event) choosePiece(event.source); return false end,
+  resign = function(event)
+    if Match.phase == "playing" and participant(event.source) then
+      ask(event.source, "resign", "Resign as " .. colorName(playerColor(event.source)) .. "?", {{id = "resign", label = "Resign"}})
+    end
+    return false
+  end,
+  draw = function(event) return draw(event.source) end,
+  claim = function(event)
+    if Claim and not Match.pending and canMove(event.source) then
+      local move = Claim.move
+      local intent = move and (" with " .. move.from .. move.to .. (move.promotion or "")) or ""
+      ask(event.source, "claim", "Claim a draw by " .. Claim.reason .. intent .. "?", {{id = "claim", label = "Claim draw"}})
+    end
+    return false
+  end,
   rematch = function(event) rematch(event.source) end,
 }) do Setonix.events.action("chess_" .. name, action(handler)) end
-for _, kind in ipairs(Promotions) do
-  Setonix.events.action("chess_promote_" .. kind, action(function(event) promote(event.source, kind) end))
-end
-for name, handler in pairs({
-  move = function(event)
-    local from, to, promotion = parseMove(event.arguments)
-    return move(event.source, from, to, promotion) or false
-  end,
-  white = function(event) join(event.source, "w") end,
-  black = function(event) join(event.source, "b") end,
-  resign = function(event) resign(event.source) end,
-  draw = function(event) draw(event.source) end,
-  claim = function(event)
-    if #event.arguments == 0 then claim(event.source)
-    else
-      local from, to, promotion = parseMove(event.arguments)
-      if not from then reply(event.source, "Use /claim or /claim e2e4.") else claim(event.source, from, to, promotion) end
-    end
-  end,
-  rematch = function(event) rematch(event.source) end,
-  chess = function(event) help(event.source) end,
-}) do Setonix.commands.register(name, action(handler)) end
+local answer = action(function(event)
+  local id = event.source
+  local dialog = Dialogs[id]
+  if not dialog or dialog.id ~= event.id then return false end
+  closeDialog(id)
+  if Match.phase ~= "playing" or not participant(id) then return false end
+  local button = event.value and event.value.buttonPressed
+  if dialog.kind == "resign" and button == "resign" then
+    resign(id)
+  elseif dialog.kind == "draw" and not Match.pending and bothSeated()
+    and (Match.hotseat or (Match.offer and owns(id, other(Match.offer)))) then
+    if button == "accept" then finish("Draw by agreement.")
+    elseif button == "decline" and Match.offer then Match.offer = nil
+    else return false end
+  elseif dialog.kind == "promote" and Match.pending and table.find(Promotions, button) and canMove(id) then
+    local move = Chess.find(Match.position, Match.pending.from, Match.pending.to, button)
+    if not move then return false end
+    commit(move)
+  elseif dialog.kind == "claim" and button == "claim" and Claim and not Match.pending and canMove(id) then
+    finish("Draw claimed by " .. Claim.reason .. ".")
+  else return false end
+  return true
+end)
+Setonix.events.on("dialog_close_request", function(event)
+  local dialog = Dialogs[event.source]
+  if dialog and dialog.id == event.id then answer(event) end
+end)
 Setonix.events.on("objects_moved", action(function(event)
   if event.table ~= Match.tableName or #event.objects ~= 1 or event.objects[1] ~= 0 then
     reply(event.source, "Move one chess piece at a time."); return false
@@ -548,17 +655,20 @@ Setonix.events.block({
 Setonix.events.block({"note_changed", "note_removed"}, function(event) return event.name == NoteName end)
 Setonix.events.on("user_joined", function(event)
   Departed[event.player.id] = nil
+  Toolbars[event.player.id] = nil
   if ActionLock.busy then return end
   refresh()
-  help(event.player.id)
 end)
 Setonix.events.on("user_left", function(event)
   Departed[event.player.id] = true
+  Toolbars[event.player.id] = nil
+  Dialogs[event.player.id] = nil
   if ActionLock.busy then return end
   refresh(event.player.id)
 end)
 Setonix.events.on("world_saving", save)
 Setonix.events.on("world_closing", function()
+  closeDialogs()
   save()
   TableRef:setBounds(Match.previousMin, Match.previousMax)
   Setonix.server.setToolbar({editable = true})
@@ -602,7 +712,7 @@ TableRef = Setonix.tables.get(Match.tableName)
 TableRef:setBounds({x = 0, y = 0}, {x = 9, y = 9})
 local initialKey = Chess.key(Match.position)
 Match.repetitions[initialKey] = Match.repetitions[initialKey] or 1
-if Match.phase == "playing" then adjudicate() end
+adjudicate()
 -- The template and saved games usually already contain the right pieces.
 render(TableRef:cells())
 refresh()

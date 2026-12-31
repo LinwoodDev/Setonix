@@ -21,6 +21,31 @@ void main() {
   tearDownAll(disposePluginSystem);
 
   test(
+    'toolbar keeps free play distinct from an explicitly locked board',
+    () async {
+      final game = await ScriptGame.load(r'''
+      Setonix.player(1):setToolbar({boardHints = {
+        markers = {{cell = {x = -2, y = 1}, marker = "portal"}},
+      }})
+      Setonix.player(2):setToolbar({boardHints = {moves = {}}})
+    ''');
+      addTearDown(game.dispose);
+      BoardHints hints(int id) {
+        final packet = ToolbarUpdated(game.toolbars[id]!).toJson();
+        return (WorldEventMapper.fromJson(
+          packet,
+        ) as ToolbarUpdated).toolbar.boardHints!;
+      }
+
+      const cell = VectorDefinition(-2, 1);
+      expect(hints(1).markerAt(cell), 'portal');
+      expect(hints(1).canDrag(cell, 2), isTrue);
+      expect(hints(2).canDrag(cell, 0), isFalse);
+      expect(hints(2).markerAt(cell), isNull);
+    },
+  );
+
+  test(
     'the chess pack mode loads its Luau script onto the prepared board',
     () async {
       final mode = GameModeMapper.fromJson(

@@ -17,6 +17,7 @@ class GameToolbarMapper extends ClassMapperBase<GameToolbar> {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = GameToolbarMapper._());
       ToolbarActionMapper.ensureInitialized();
+      BoardHintsMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -38,17 +39,25 @@ class GameToolbarMapper extends ClassMapperBase<GameToolbar> {
     opt: true,
     def: const [],
   );
+  static BoardHints? _$boardHints(GameToolbar v) => v.boardHints;
+  static const Field<GameToolbar, BoardHints> _f$boardHints = Field(
+    'boardHints',
+    _$boardHints,
+    opt: true,
+  );
 
   @override
   final MappableFields<GameToolbar> fields = const {
     #editable: _f$editable,
     #actions: _f$actions,
+    #boardHints: _f$boardHints,
   };
 
   static GameToolbar _instantiate(DecodingData data) {
     return GameToolbar(
       editable: data.dec(_f$editable),
       actions: data.dec(_f$actions),
+      boardHints: data.dec(_f$boardHints),
     );
   }
 
@@ -121,7 +130,12 @@ abstract class GameToolbarCopyWith<$R, $In extends GameToolbar, $Out>
     ToolbarActionCopyWith<$R, ToolbarAction, ToolbarAction>
   >
   get actions;
-  $R call({bool? editable, List<ToolbarAction>? actions});
+  BoardHintsCopyWith<$R, BoardHints, BoardHints>? get boardHints;
+  $R call({
+    bool? editable,
+    List<ToolbarAction>? actions,
+    BoardHints? boardHints,
+  });
   GameToolbarCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -146,16 +160,25 @@ class _GameToolbarCopyWithImpl<$R, $Out>
     (v) => call(actions: v),
   );
   @override
-  $R call({bool? editable, List<ToolbarAction>? actions}) => $apply(
+  BoardHintsCopyWith<$R, BoardHints, BoardHints>? get boardHints =>
+      $value.boardHints?.copyWith.$chain((v) => call(boardHints: v));
+  @override
+  $R call({
+    bool? editable,
+    List<ToolbarAction>? actions,
+    Object? boardHints = $none,
+  }) => $apply(
     FieldCopyWithData({
       if (editable != null) #editable: editable,
       if (actions != null) #actions: actions,
+      if (boardHints != $none) #boardHints: boardHints,
     }),
   );
   @override
   GameToolbar $make(CopyWithData data) => GameToolbar(
     editable: data.get(#editable, or: $value.editable),
     actions: data.get(#actions, or: $value.actions),
+    boardHints: data.get(#boardHints, or: $value.boardHints),
   );
 
   @override
@@ -315,5 +338,201 @@ class _ToolbarActionCopyWithImpl<$R, $Out>
   ToolbarActionCopyWith<$R2, ToolbarAction, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   ) => _ToolbarActionCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
+/// @nodoc
+class BoardHintsMapper extends ClassMapperBase<BoardHints> {
+  BoardHintsMapper._();
+
+  static BoardHintsMapper? _instance;
+  static BoardHintsMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = BoardHintsMapper._());
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'BoardHints';
+
+  static String _$table(BoardHints v) => v.table;
+  static const Field<BoardHints, String> _f$table = Field(
+    'table',
+    _$table,
+    opt: true,
+    def: '',
+  );
+  static List<String> _$names(BoardHints v) => v.names;
+  static const Field<BoardHints, List<String>> _f$names = Field(
+    'names',
+    _$names,
+    opt: true,
+    def: const [],
+  );
+  static List<List<int>>? _$moves(BoardHints v) => v.moves;
+  static const Field<BoardHints, List<List<int>>> _f$moves = Field(
+    'moves',
+    _$moves,
+    opt: true,
+  );
+  static List<int> _$markers(BoardHints v) => v.markers;
+  static const Field<BoardHints, List<int>> _f$markers = Field(
+    'markers',
+    _$markers,
+    opt: true,
+    def: const [],
+  );
+
+  @override
+  final MappableFields<BoardHints> fields = const {
+    #table: _f$table,
+    #names: _f$names,
+    #moves: _f$moves,
+    #markers: _f$markers,
+  };
+
+  static BoardHints _instantiate(DecodingData data) {
+    return BoardHints(
+      table: data.dec(_f$table),
+      names: data.dec(_f$names),
+      moves: data.dec(_f$moves),
+      markers: data.dec(_f$markers),
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static BoardHints fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<BoardHints>(map);
+  }
+
+  static BoardHints fromJson(String json) {
+    return ensureInitialized().decodeJson<BoardHints>(json);
+  }
+}
+
+/// @nodoc
+mixin BoardHintsMappable {
+  String toJson() {
+    return BoardHintsMapper.ensureInitialized().encodeJson<BoardHints>(
+      this as BoardHints,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return BoardHintsMapper.ensureInitialized().encodeMap<BoardHints>(
+      this as BoardHints,
+    );
+  }
+
+  BoardHintsCopyWith<BoardHints, BoardHints, BoardHints> get copyWith =>
+      _BoardHintsCopyWithImpl<BoardHints, BoardHints>(
+        this as BoardHints,
+        $identity,
+        $identity,
+      );
+  @override
+  String toString() {
+    return BoardHintsMapper.ensureInitialized().stringifyValue(
+      this as BoardHints,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return BoardHintsMapper.ensureInitialized().equalsValue(
+      this as BoardHints,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return BoardHintsMapper.ensureInitialized().hashValue(this as BoardHints);
+  }
+}
+
+/// @nodoc
+extension BoardHintsValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, BoardHints, $Out> {
+  BoardHintsCopyWith<$R, BoardHints, $Out> get $asBoardHints =>
+      $base.as((v, t, t2) => _BoardHintsCopyWithImpl<$R, $Out>(v, t, t2));
+}
+
+/// @nodoc
+abstract class BoardHintsCopyWith<$R, $In extends BoardHints, $Out>
+    implements ClassCopyWith<$R, $In, $Out> {
+  ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>> get names;
+  ListCopyWith<$R, List<int>, ObjectCopyWith<$R, List<int>, List<int>>>?
+  get moves;
+  ListCopyWith<$R, int, ObjectCopyWith<$R, int, int>> get markers;
+  $R call({
+    String? table,
+    List<String>? names,
+    List<List<int>>? moves,
+    List<int>? markers,
+  });
+  BoardHintsCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
+}
+
+/// @nodoc
+class _BoardHintsCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, BoardHints, $Out>
+    implements BoardHintsCopyWith<$R, BoardHints, $Out> {
+  _BoardHintsCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<BoardHints> $mapper =
+      BoardHintsMapper.ensureInitialized();
+  @override
+  ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>> get names =>
+      ListCopyWith(
+        $value.names,
+        (v, t) => ObjectCopyWith(v, $identity, t),
+        (v) => call(names: v),
+      );
+  @override
+  ListCopyWith<$R, List<int>, ObjectCopyWith<$R, List<int>, List<int>>>?
+  get moves => $value.moves != null
+      ? ListCopyWith(
+          $value.moves!,
+          (v, t) => ObjectCopyWith(v, $identity, t),
+          (v) => call(moves: v),
+        )
+      : null;
+  @override
+  ListCopyWith<$R, int, ObjectCopyWith<$R, int, int>> get markers =>
+      ListCopyWith(
+        $value.markers,
+        (v, t) => ObjectCopyWith(v, $identity, t),
+        (v) => call(markers: v),
+      );
+  @override
+  $R call({
+    String? table,
+    List<String>? names,
+    Object? moves = $none,
+    List<int>? markers,
+  }) => $apply(
+    FieldCopyWithData({
+      if (table != null) #table: table,
+      if (names != null) #names: names,
+      if (moves != $none) #moves: moves,
+      if (markers != null) #markers: markers,
+    }),
+  );
+  @override
+  BoardHints $make(CopyWithData data) => BoardHints(
+    table: data.get(#table, or: $value.table),
+    names: data.get(#names, or: $value.names),
+    moves: data.get(#moves, or: $value.moves),
+    markers: data.get(#markers, or: $value.markers),
+  );
+
+  @override
+  BoardHintsCopyWith<$R2, BoardHints, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) => _BoardHintsCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
 

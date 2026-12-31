@@ -17,6 +17,7 @@ import 'package:setonix/board/cell.dart';
 import 'package:setonix/board/grid.dart';
 import 'package:setonix/board/camera_bounds.dart';
 import 'package:setonix/board/hand/view.dart';
+import 'package:setonix/board/marker.dart';
 import 'package:setonix/board/ui_image.dart';
 import 'package:setonix/helpers/secondary.dart';
 import 'package:setonix/helpers/vector.dart';
@@ -38,6 +39,54 @@ class BoardGame extends FlameGame
   final WorldBloc bloc;
   final SettingsCubit settingsCubit;
   final detailsTaps = DetailsTapTracker();
+  final markers = BoardMarkers();
+  ItemLocation? _markerMode;
+  (VectorDefinition, int)? dragging;
+  int? _blockedPointer;
+  ({int pointer, Offset start})? _mousePan;
+  bool _repositioned = false;
+  MovePreview? preview;
+
+  BoardHints? get hints {
+    final state = bloc.state;
+    final data = state.world.toolbar.boardHints;
+    if (data == null || data.table == state.tableName) return data;
+    return data.moves == null ? null : const BoardHints(moves: []);
+  }
+
+  bool get hasMoveRules => hints?.moves != null;
+
+  bool canDrag(VectorDefinition from, int index) =>
+      preview?.awaitingUpdate != true && (hints?.canDrag(from, index) ?? true);
+
+  String? moveTarget(VectorDefinition from, int index, VectorDefinition to) =>
+      preview?.awaitingUpdate == true ? null : hints?.target(from, index, to);
+
+  String? targetMarker(VectorDefinition cell) {
+    final from = dragging?.$1 ?? bloc.state.selectedCell;
+    return from == null ? null : moveTarget(from, dragging?.$2 ?? 0, cell);
+  }
+
+  void _updateMarkers(double dt) {
+    final state = bloc.state;
+    final drag = _pieceDrag;
+    if (drag != null && !drag.isCurrent) {
+      _blockedPointer = drag.pointer;
+      drag.finish();
+      _pieceDrag = null;
+    }
+    final mode = state.info.gameMode;
+    if (mode != _markerMode) {
+      _markerMode = mode;
+      final styles = mode == null
+          ? null
+          : state.assetManager.getModeItem(mode)?.item.markers;
+      unawaited(
+        markers.configure(state.assetManager, mode, styles ?? const {}),
+      );
+    }
+    if (preview?.finished(dt) == true) preview = null;
+  }
 
   static const _minZoom = 0.4;
   static const _maxZoom = 2.0;
@@ -109,6 +158,15 @@ class BoardGame extends FlameGame
 
   Widget listenForPointerInput(Widget child) => Listener(
     onPointerDown: (event) {
+      if (event.kind == PointerDeviceKind.mouse &&
+          (event.buttons == kSecondaryMouseButton ||
+              event.buttons == kMiddleMouseButton) &&
+          isLoaded &&
+          bloc.state.world.dialogs.isEmpty &&
+          !_isOverHand(event.localPosition.toVector2())) {
+        _mousePan = (pointer: event.pointer, start: event.localPosition);
+        return;
+      }
       if (event.kind == PointerDeviceKind.touch) {
         _touchPointers[event.pointer] = event.localPosition;
         if (_touchPointers.length == 2) {
@@ -122,10 +180,32 @@ class BoardGame extends FlameGame
         _pieceDrag?.finish();
         _pieceDrag = null;
       } else if (isLoaded && event.buttons == kPrimaryButton) {
-        _pieceDrag ??= _cellAt(event.localPosition)?.startPieceDrag(event);
+        final cell = _cellAt(event.localPosition);
+        _pieceDrag ??= cell?.startPieceDrag(event);
+        if (cell != null &&
+            _pieceDrag == null &&
+            hasMoveRules &&
+            bloc.state.table.cells[cell.toDefinition()]?.objects.isNotEmpty ==
+                true) {
+          _blockedPointer = event.pointer;
+        }
       }
     },
     onPointerMove: (event) {
+      final pan = _mousePan;
+      if (pan != null && pan.pointer == event.pointer) {
+        final delta = event.localPosition - pan.start;
+        if (delta.distance > computeHitSlop(event.kind, null)) {
+          _repositioned = true;
+          _moveFocalPoint(
+            pan.start.toVector2(),
+            event.localPosition.toVector2(),
+            camera.viewfinder.zoom,
+          );
+          _mousePan = (pointer: event.pointer, start: event.localPosition);
+        }
+        return;
+      }
       if (event.kind == PointerDeviceKind.touch) {
         _touchPointers[event.pointer] = event.localPosition;
       }
@@ -163,6 +243,8 @@ class BoardGame extends FlameGame
   }
 
   void _endTouch(PointerEvent event) {
+    if (_mousePan?.pointer == event.pointer) _mousePan = null;
+    if (event.pointer == _blockedPointer) _blockedPointer = null;
     final drag = _pieceDrag;
     if (drag != null && drag.pointer == event.pointer) {
       _pieceDrag = null;
@@ -212,7 +294,13 @@ class BoardGame extends FlameGame
 
   @override
   void onDragUpdate(DragUpdateEvent event) {
-    if (_pieceDrag != null || isMultiTouchGesture || isScaling) return;
+    if (_pieceDrag != null ||
+        _mousePan != null ||
+        _blockedPointer != null ||
+        isMultiTouchGesture ||
+        isScaling) {
+      return;
+    }
     _moveFocalPoint(
       event.canvasStartPosition,
       event.canvasEndPosition,
@@ -322,6 +410,7 @@ class BoardGame extends FlameGame
 
   @override
   void update(double dt) {
+    _updateMarkers(dt);
     if (!_currentCameraVelocity.isZero()) {
       final zoom = camera.viewfinder.zoom;
       camera.stop();
@@ -355,9 +444,9 @@ class BoardGame extends FlameGame
 
     // Scripts can supply the bounds and the floating toolbar in separate frames.
     final viewport = camera.viewport.virtualSize;
-    final hasToolbar = bloc.state.world.toolbar.actions.any(
-      (action) => action.showInToolbar,
-    );
+    final hasToolbar =
+        hasMoveRules ||
+        bloc.state.world.toolbar.actions.any((action) => action.showInToolbar);
     final topInset = hasToolbar ? 80.0 : 0.0;
     final availableHeight = viewport.y - topInset - bottomInset;
     // Keep cells at least 16 pixels wide to bound work on very large tables.
@@ -365,6 +454,7 @@ class BoardGame extends FlameGame
         .min(viewport.x / bounds.width, availableHeight / bounds.height)
         .clamp(16 / grid.cellSize.x, _maxZoom);
     if (fit != _fitZoom) {
+      _repositioned = false;
       // Flame stores the zoom in a float32 vector.
       final followFit =
           _fitZoom == null || (view.zoom - _fitZoom!).abs() < 1e-6;
@@ -378,9 +468,17 @@ class BoardGame extends FlameGame
       Offset(position.x, position.y),
       topInset: topInset / view.zoom,
       bottomInset: bottomInset / view.zoom,
+      allowReposition: _repositioned,
     ).toVector2();
     // Flame's position getter returns a copy. Use the setter after move effects.
     if (position != constrained) view.position = constrained;
+  }
+
+  bool dismissDialog() {
+    final dialog = bloc.state.world.dialogs.firstOrNull;
+    if (dialog == null) return false;
+    bloc.process(DialogCloseRequest(dialog.id, GameDialogValue()));
+    return true;
   }
 
   @override
@@ -392,6 +490,7 @@ class BoardGame extends FlameGame
     switch (event.logicalKey) {
       case LogicalKeyboardKey.escape:
         if (event is KeyDownEvent) {
+          if (dismissDialog()) return KeyEventResult.handled;
           if (bloc.state.showHand) {
             bloc.add(HandChanged(show: false));
           } else {

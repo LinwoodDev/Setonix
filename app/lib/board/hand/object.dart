@@ -10,6 +10,9 @@ import 'package:setonix_api/setonix_api.dart';
 class GameObjectHandItem extends HandItem<(VectorDefinition, int, GameObject)> {
   GameObjectHandItem({required super.item});
 
+  @override
+  (VectorDefinition, int) get moveOrigin => (item.$1, item.$2);
+
   GlobalVectorDefinition toGlobalDefinition(ClientWorldState state) =>
       GlobalVectorDefinition.fromLocal(state.tableName, item.$1);
 
@@ -41,6 +44,14 @@ class GameObjectHandItem extends HandItem<(VectorDefinition, int, GameObject)> {
   @override
   void moveItem(HandItemDropZone zone) {
     final current = toGlobalDefinition(bloc.state);
+    if (game.hasMoveRules) {
+      if (zone is GameCell &&
+          bloc.state.table.cells[item.$1]?.objects.elementAtOrNull(item.$2) ==
+              item.$3) {
+        zone.moveFrom(item.$1, item.$2);
+      }
+      return;
+    }
     switch (zone) {
       case GameCell():
         final global = zone.toDefinition();

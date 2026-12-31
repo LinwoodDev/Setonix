@@ -313,7 +313,11 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
         }
         final event = Event(
           serverEvent: value.main?.data,
-          target: value.main?.channel ?? kAnyChannel,
+          // Script sends already carry the recipient. The ordinary server
+          // event reducer defaults to broadcasting, even for private dialogs.
+          target: !triggerPlugin && inputEvent is ServerWorldEvent
+              ? data.channel
+              : value.main?.channel ?? kAnyChannel,
           clientEvent:
               data.data ??
               UserJoined(

@@ -3,31 +3,19 @@ title: Blackjack
 description: Play the built-in blackjack mode with player competition or dealer rules.
 ---
 
-Select **Blackjack** as the world’s game mode, then choose **Deal**. Every participant receives two cards. The deck is at the top left; the dealer’s hand sits beside it in dealer mode. Each player has a numbered row below the deck. The toolbar contains the main round controls; the Blackjack note shows scores and whose turn it is.
+Select **Blackjack** as the world’s game mode, then choose **Deal**. Every participant receives two cards. The deck is at the top left with the dealer’s hand beside it in dealer mode. Each player has a numbered row below the deck. Use the toolbar to play your turn. The Blackjack note shows scores and whose turn it is.
 
-Choose **Hit** to draw another card or **Stand** to keep your hand. Aces count as 1 or 11, face cards as 10, and other cards as their number. Reaching 21 or going over it ends your turn automatically. You can also drag the deck’s top card to your own hand during your turn.
+Choose **Hit** to draw another card or **Stand** to keep your hand. Aces count as 1 or 11, face cards as 10, and other cards as their number. Reaching 21 or going over it ends your turn automatically. On your turn, you can also select the deck and tap the highlighted row, or drag the top card to that row.
 
-The **Switch rules** button inside the Blackjack note lets the host switch between two formats between rounds:
+Between rounds the host can choose **Rules** on the toolbar and select **Competition** or **Dealer** in the dialog.
 
-- **Competitive** (default): players compete for the highest score at or below 21. Equal best scores share the win. If everybody busts, nobody wins.
-- **Dealer**: each player competes against the dealer. The dealer hides their second card until the player turns finish, then draws until reaching 17 and stands on soft 17. A two-card blackjack beats a 21 made with more cards. Equal totals push; a dealer blackjack pushes another blackjack and beats other hands. If the dealer starts with blackjack, the round ends immediately.
+- **Competition** (default) — players compete for the highest score at or below 21. Equal best scores share the win. If everybody busts, nobody wins.
+- **Dealer** — each player competes against the dealer. The dealer hides their second card until the player turns finish, then draws until reaching 17 and stands on soft 17. A two-card blackjack beats a 21 made with more cards. Equal totals push; a dealer blackjack pushes another blackjack and beats other hands. If the dealer starts with blackjack, the round ends immediately.
 
 The local player is the host for offline or peer-hosted play. On a dedicated server, the first connected player controls the rules. If that player disconnects, control passes to the next connected player.
 
-Notes are enabled by default, with a live reader beside the board on wide screens and a persistent bottom sheet on small screens. Swipe or tap the sheet’s handle to expand it; turn off **Notes** to remove it. The **Blackjack** note shows the current turn, every player’s score and result, and the rules. It updates as cards are drawn; the dealer’s hole card remains hidden. The note also contains Deal / Next round, Hit, Stand and Switch rules buttons, enabled according to your turn and host permissions. The `/scores` and `/help` chat commands remain available. Results and cards remain visible until someone chooses **Next round**. The mode uses points; there are no bets, payouts, splitting, doubling or insurance.
+The **Blackjack** note shows the current turn, scores, results and rules. On small screens, swipe up or tap the handle to read it. Cards and results stay visible until someone chooses **Next round**.
 
 Players joining during a round spectate until the next deal. Disconnected players forfeit their hands and the turn advances. The shuffled deck, player hands, dealer hand, current turn and chosen rules survive saving and script reloads. Old saves from the previous blackjack implementation begin a fresh round.
 
 The mode restricts the table and camera to the playing area and disables sandbox card and note editing. Leaving the mode restores the previous table bounds and enables the sandbox toolbar.
-
-You can use slash or exclamation-mark commands instead of toolbar buttons:
-
-| Command | Action |
-| --- | --- |
-| `/deal` | Start the next round |
-| `/hit` | Draw a card on your turn |
-| `/stand` or `/stay` | End your turn |
-| `/scores` | Show the current round’s scores |
-| `/rules dealer` | Host switches to dealer rules between rounds |
-| `/rules competitive` | Host switches to competition between rounds |
-| `/help` | Show the rules and controls |

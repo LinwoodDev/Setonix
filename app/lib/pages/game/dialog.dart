@@ -2,6 +2,8 @@ import 'dart:ui';
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
+import 'package:flame/components.dart' show Anchor;
+import 'package:flame/widgets.dart' show SpriteWidget;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:markdown_widget/markdown_widget.dart';
@@ -104,8 +106,107 @@ class _GameDialogContentState extends State<_GameDialogContent> {
     );
   }
 
+  Widget _actionLabel(GameDialogButton choice, double size) {
+    final figure = choice.figure;
+    final text = Text(choice.label, textAlign: TextAlign.center);
+    if (figure == null) return text;
+    final assets = context.read<WorldBloc>().state.assetManager;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 4,
+      children: [
+        SizedBox.square(
+          dimension: size,
+          child: FutureBuilder(
+            key: ValueKey(figure),
+            future: assets.loadFigureSprite(
+              figure.asset,
+              figure.hidden ? null : figure.variation,
+            ),
+            builder: (_, snapshot) {
+              final sprite = snapshot.data;
+              if (sprite == null) return const SizedBox.shrink();
+              return SpriteWidget(sprite: sprite, anchor: Anchor.center);
+            },
+          ),
+        ),
+        text,
+      ],
+    );
+  }
+
+  Widget _action(
+    GameDialogButton choice, {
+    required bool compact,
+    required bool tile,
+  }) {
+    void submit() =>
+        submitValue(value.copyWith(buttonPressed: choice.idOrLabel));
+    final label = _actionLabel(choice, tile ? 48 : 32);
+    if (!compact) return ElevatedButton(onPressed: submit, child: label);
+    return FilledButton.tonal(
+      onPressed: submit,
+      style: tile
+          ? FilledButton.styleFrom(
+              padding: const EdgeInsets.all(12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            )
+          : null,
+      child: label,
+    );
+  }
+
+  Widget _choiceDialog(List<GameDialogButton> choices, Widget cancel) {
+    final tiles = choices.length > 1 && choices.every((c) => c.figure != null);
+    final buttons = [
+      for (final choice in choices) _action(choice, compact: true, tile: tiles),
+    ];
+    final rows = [
+      for (final row in buttons.slices(tiles ? 2 : 1))
+        Row(
+          spacing: 8,
+          children: [for (final button in row) Expanded(child: button)],
+        ),
+    ];
+    return Stack(
+      children: [
+        ModalBarrier(
+          color: Colors.black54,
+          onDismiss: () => submitValue(),
+          semanticsLabel: AppLocalizations.of(context).cancel,
+        ),
+        AlertDialog(
+          title: Text(widget.dialog.title),
+          scrollable: true,
+          content: buttons.length > 1
+              ? SizedBox(
+                  width: 280,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 8,
+                    children: rows,
+                  ),
+                )
+              : null,
+          actions: [cancel, if (buttons.length == 1) buttons.single],
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final dialog = widget.dialog;
+    final choices = dialog.actions;
+    final cancel = TextButton(
+      onPressed: () => submitValue(),
+      child: Text(AppLocalizations.of(context).cancel),
+    );
+    if (dialog.image == null && dialog.components.isEmpty && choices != null) {
+      return _choiceDialog(choices, cancel);
+    }
     final header = widget.image == null
         ? null
         : Image.memory(widget.image!, height: 200);
@@ -274,30 +375,15 @@ class _GameDialogContentState extends State<_GameDialogContent> {
             ],
           ),
           actions: [
-            TextButton(
-              onPressed: () {
-                submitValue();
-              },
-              child: Text(AppLocalizations.of(context).cancel),
-            ),
-            ...(widget.dialog.actions?.mapIndexed((index, action) {
-                  return ElevatedButton(
-                    onPressed: () {
-                      submitValue(
-                        value.copyWith(buttonPressed: action.idOrLabel),
-                      );
-                    },
-                    child: Text(action.label),
-                  );
-                }) ??
-                [
-                  ElevatedButton(
-                    onPressed: () {
-                      submitValue();
-                    },
-                    child: Text(AppLocalizations.of(context).save),
-                  ),
-                ]),
+            cancel,
+            if (choices != null)
+              for (final choice in choices)
+                _action(choice, compact: false, tile: false)
+            else
+              ElevatedButton(
+                onPressed: () => submitValue(),
+                child: Text(AppLocalizations.of(context).save),
+              ),
           ],
         ),
       ],

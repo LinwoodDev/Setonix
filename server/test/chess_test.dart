@@ -39,6 +39,29 @@ Future<void> checkRules(String assertions) async {
   game.dispose();
 }
 
+extension on ScriptGame {
+  Future<void> drag(int id, String move) async {
+    VectorDefinition square(int offset) => VectorDefinition(
+      'abcdefgh'.indexOf(move[offset]) + 1,
+      9 - int.parse(move[offset + 1]),
+    );
+    expect(move, hasLength(4));
+    expect(
+      await event(ObjectsMoved('', [0], square(0), square(2)), id),
+      isTrue,
+    );
+  }
+
+  GameDialog get dialog => state.dialogs.single;
+
+  Future<bool> answer(int id, String button, {String? dialogId}) => event(
+    DialogCloseRequest(dialogId ?? dialog.id, GameDialogValue({}, button)),
+    id,
+  );
+
+  Iterable<String> buttons(int id) => toolbars[id]!.actions.map((a) => a.id);
+}
+
 Map<String, dynamic> matchPosition(
   Map<String, String> board, {
   String turn = 'w',
@@ -148,8 +171,8 @@ void main() {
       final game = await ScriptGame.load(script, ids: [1, 2, 3]);
       addTearDown(game.dispose);
       final before = jsonEncode(game.position);
-      await game.command(2, '/move e2e4');
-      await game.command(3, '/move e2e4');
+      await game.drag(2, 'e2e4');
+      await game.drag(3, 'e2e4');
       await game.event(
         ObjectsMoved(
           '',
@@ -181,8 +204,8 @@ void main() {
         ),
         isTrue,
       );
-      await game.command(2, '/move d7d5');
-      await game.command(1, '/move e4d5');
+      await game.drag(2, 'd7d5');
+      await game.drag(1, 'e4d5');
       expect(game.board['d5'], 'wp');
       expect(game.board['e4'], isNull);
       expect(
@@ -203,6 +226,68 @@ void main() {
     },
   );
 
+  test('only the active player receives legal chess drag targets', () async {
+    final game = await ScriptGame.load(script, ids: [1, 2, 3]);
+    addTearDown(game.dispose);
+    BoardHints hints(int id) => game.toolbars[id]!.boardHints!;
+    const e2 = VectorDefinition(5, 7);
+    const e4 = VectorDefinition(5, 5);
+    const e7 = VectorDefinition(5, 2);
+    const e5 = VectorDefinition(5, 4);
+    expect(hints(1).canDrag(e2, 0), isTrue);
+    expect(hints(1).canDrag(e2, 1), isFalse);
+    expect(hints(1).canDrag(e7, 0), isFalse);
+    expect(hints(1).target(e2, 0, e4), 'move');
+    expect(hints(1).target(e2, 0, e5), isNull);
+    expect(hints(2).moves, isEmpty);
+    expect(hints(3).moves, isEmpty);
+    expect(game.buttons(3), isEmpty);
+    expect(game.buttons(1), ['chess_draw', 'chess_resign']);
+    expect(game.toolbars[1]!.actions.every((a) => a.enabled), isTrue);
+    game.sent.clear();
+    await game.drag(1, 'e2e4');
+    expect(hints(1).moves, isEmpty);
+    expect(hints(2).target(e7, 0, e5), 'move');
+    expect(game.sent.whereType<ToolbarUpdated>(), hasLength(2));
+    await game.leave(3);
+    game.toolbars.remove(3);
+    await game.join(3);
+    expect(hints(3).moves, isEmpty);
+  });
+
+  test('chat text does not play chess and the note is informational', () async {
+    final game = await ScriptGame.load(script);
+    addTearDown(game.dispose);
+    final before = game.match;
+    game.sent.clear();
+    for (final text in ['/move e2e4', '!resign', '/chess', '!draw']) {
+      expect(await game.command(1, text), isFalse);
+    }
+    expect(game.match, before);
+    expect(game.sent, isEmpty);
+    final note = game.state.data.getNote('Chess')!;
+    expect(note, contains('White to move'));
+    expect(note, isNot(contains('action:')));
+    expect(note, isNot(contains('/move')));
+  });
+
+  test('en passant marks the empty destination as a capture', () async {
+    final game = await ScriptGame.load(
+      script,
+      saved: matchPosition({
+        'a8': 'bk',
+        'e1': 'wk',
+        'e5': 'wp',
+        'd5': 'bp',
+      }, ep: 'd6'),
+    );
+    addTearDown(game.dispose);
+    final hints = game.toolbars[1]!.boardHints!;
+    const e5 = VectorDefinition(5, 4);
+    expect(hints.target(e5, 0, const VectorDefinition(4, 3)), 'capture');
+    expect(hints.target(e5, 0, const VectorDefinition(5, 3)), 'move');
+  });
+
   test('wrong-color drags and illegal moves explain the cause', () async {
     final game = await ScriptGame.load(script, ids: [1]);
     addTearDown(game.dispose);
@@ -219,20 +304,20 @@ void main() {
       1,
     );
     expect(reply(), "It is White's turn.");
-    await game.command(1, '/move e3e4');
+    await game.drag(1, 'e3e4');
     expect(reply(), 'There is no piece on e3.');
-    await game.command(1, '/move e2e5');
+    await game.drag(1, 'e2e5');
     expect(reply(), 'That pawn cannot move to e5.');
-    await game.command(1, '/move a1a2');
+    await game.drag(1, 'a1a2');
     expect(reply(), 'You already have a piece on a2.');
-    await game.command(1, '/move e2e2');
+    await game.drag(1, 'e2e2');
     expect(reply(), 'Choose a different square.');
-    await game.command(1, '/move e2e4q');
-    expect(reply(), 'Only a pawn reaching the last rank can promote.');
+    await game.action(1, 'chess_promote');
+    expect(game.state.dialogs, isEmpty);
     expect(game.position, before);
     expect(game.sent, everyElement(isA<MessageSent>()));
-    await game.command(1, '/move e2e4');
-    await game.command(1, '/move e4e5');
+    await game.drag(1, 'e2e4');
+    await game.drag(1, 'e4e5');
     expect(reply(), "It is Black's turn.");
     expect(game.board['e4'], 'wp');
   });
@@ -245,12 +330,18 @@ void main() {
       for (final move in 'd2d4 e7e5 d4e5 d7d6 e5d6 c7c6 e2e4 c6c5 d6d7'.split(
         ' ',
       )) {
-        await game.command(1, '/move $move');
+        await game.drag(1, move);
       }
       expect(
         game.state.data.getNote('Chess'),
         contains('Black to move — check!'),
       );
+      final hints = game.toolbars[1]!.boardHints!;
+      const e8 = VectorDefinition(5, 1);
+      const d7 = VectorDefinition(4, 2);
+      expect(hints.markerAt(e8), 'check');
+      expect(hints.target(e8, 0, d7), isNull);
+      expect(hints.target(const VectorDefinition(4, 1), 0, d7), 'capture');
       await game.event(
         ObjectsMoved(
           '',
@@ -266,9 +357,10 @@ void main() {
         game.sent.whereType<MessageSent>().last.message,
         "White's queen on d1 attacks d7.",
       );
-      await game.command(1, '/move d8d7');
+      await game.drag(1, 'd8d7');
       expect(game.board['d7'], 'bq');
       expect(game.position['turn'], 'w');
+      expect(game.toolbars[1]!.boardHints!.markerAt(e8), isNull);
     },
   );
 
@@ -279,13 +371,13 @@ void main() {
     );
     addTearDown(game.dispose);
     final before = game.position;
-    await game.command(1, '/move e2d2');
+    await game.drag(1, 'e2d2');
     expect(
       game.sent.whereType<MessageSent>().last.message,
       'That move would leave your king in check.',
     );
     expect(game.position, before);
-    await game.command(1, '/move e2e3');
+    await game.drag(1, 'e2e3');
     expect(game.board['e3'], 'wr');
   });
 
@@ -295,7 +387,7 @@ void main() {
       final game = await ScriptGame.load(script);
       addTearDown(game.dispose);
       expect(game.sent.whereType<ObjectsChanged>(), hasLength(32));
-      await game.command(1, '/move e2e4');
+      await game.drag(1, 'e2e4');
       final restored = await ScriptGame.load(
         script,
         saved: game.stored,
@@ -319,9 +411,9 @@ void main() {
   test('queued board updates never become the source of chess state', () async {
     final game = await ScriptGame.load(script, queued: true);
     addTearDown(game.dispose);
-    await game.command(1, '/move e2e4');
-    await game.command(2, '/move d7d5');
-    await game.command(1, '/move e4d5');
+    await game.drag(1, 'e2e4');
+    await game.drag(2, 'd7d5');
+    await game.drag(1, 'e4d5');
     expect(game.board['d5'], 'wp');
     game.flush();
     expect(
@@ -338,23 +430,102 @@ void main() {
     );
   });
 
+  for (final (player, color, move, rank) in [
+    (1, 'white', 'a7a8', 1),
+    (2, 'black', 'a2a1', 8),
+  ]) {
+    test(
+      'promotion choices show the $color pieces used on the board',
+      () async {
+        final turn = color[0];
+        final game = await ScriptGame.load(
+          script,
+          saved: matchPosition({
+            'e1': 'wk',
+            'e8': 'bk',
+            move.substring(0, 2): '${turn}p',
+          }, turn: turn),
+        );
+        addTearDown(game.dispose);
+        await game.drag(player, move);
+        final choices = game.dialog.actions!;
+        expect(choices.map((a) => a.id), ['q', 'r', 'b', 'n']);
+        expect(choices.map((a) => a.label), [
+          'Queen',
+          'Rook',
+          'Bishop',
+          'Knight',
+        ]);
+        final asset = ItemLocation('core', 'chess_$color');
+        for (final choice in choices) {
+          expect(
+            choice.figure,
+            GameObject(asset, variation: choice.label.toLowerCase()),
+          );
+        }
+        await game.answer(player, 'q');
+        final cell = game.state.table.getCell(VectorDefinition(1, rank));
+        expect(cell.objects.single, choices.first.figure);
+      },
+    );
+  }
+
   test('promotion waits for the moving player and survives reload', () async {
     final game = await ScriptGame.load(
       script,
       saved: matchPosition({'e1': 'wk', 'e8': 'bk', 'a7': 'wp'}),
     );
     addTearDown(game.dispose);
-    await game.command(1, '/move a7a8');
+    final hints = game.toolbars[1]!.boardHints!;
+    const a7 = VectorDefinition(1, 2);
+    expect(hints.target(a7, 0, const VectorDefinition(1, 1)), 'move');
+    // All four promotion options point at the same single target.
+    expect(hints.moves!.singleWhere((row) => row.first == 1), hasLength(6));
+    await game.drag(1, 'a7a8');
     expect(game.match['pending'], isNotNull);
+    expect(game.toolbars[1]!.boardHints!.moves, isEmpty);
     expect(game.board['a7'], 'wp');
-    await game.action(2, 'chess_promote_q');
+    expect(game.buttons(1), ['chess_promote', 'chess_resign']);
+    expect(game.buttons(2), ['chess_resign']);
+    final first = game.dialog.id;
+    await game.answer(2, 'q');
+    expect(game.dialog.id, first);
+    await game.answer(1, '');
+    expect(game.state.dialogs, isEmpty);
+    await game.action(1, 'chess_promote');
+    expect(game.dialog.id, isNot(first));
+    await game.answer(1, 'q', dialogId: first);
+    await game.answer(1, 'k');
     expect(game.board['a7'], 'wp');
     final restored = await ScriptGame.load(script, saved: game.stored);
     addTearDown(restored.dispose);
-    await restored.action(1, 'chess_promote_n');
+    expect(restored.toolbars[1]!.boardHints!.moves, isEmpty);
+    await restored.action(1, 'chess_promote');
+    await restored.answer(1, 'n');
     expect(restored.board['a8'], 'wn');
     expect(restored.match['pending'], isNull);
     expect(restored.match['phase'], 'finished');
+  });
+
+  test('a replacement player can resume a pending promotion', () async {
+    final game = await ScriptGame.load(
+      script,
+      saved: matchPosition({'e1': 'wk', 'e8': 'bk', 'a7': 'wp'}),
+    );
+    addTearDown(game.dispose);
+    await game.drag(1, 'a7a8');
+    final old = game.dialog.id;
+    await game.leave(1);
+    await game.join(3);
+    expect(game.buttons(3), ['chess_white']);
+    await game.action(3, 'chess_white');
+    expect(game.buttons(3), contains('chess_promote'));
+    await game.action(3, 'chess_promote');
+    final current = game.sent.whereType<DialogOpened>().last.dialog;
+    await game.answer(1, 'q', dialogId: old);
+    expect(game.board['a7'], 'wp');
+    await game.answer(3, 'r', dialogId: current.id);
+    expect(game.board['a8'], 'wr');
   });
 
   test('checkmate blocks play and rematch needs both players', () async {
@@ -366,18 +537,79 @@ void main() {
       (1, 'g2g4'),
       (2, 'd8h4'),
     ]) {
-      await game.command(id, '/move $move');
+      await game.drag(id, move);
     }
     expect(game.match['result'], 'Black wins by checkmate.');
+    expect(game.buttons(1), ['chess_rematch']);
+    expect(game.buttons(3), isEmpty);
+    const e1 = VectorDefinition(5, 8);
+    for (final toolbar in game.toolbars.values) {
+      expect(toolbar.boardHints!.markerAt(e1), 'check');
+      expect(toolbar.boardHints!.moves, isEmpty);
+    }
     final before = jsonEncode(game.position);
-    await game.command(1, '/move e2e4');
+    await game.drag(1, 'e2e4');
     await game.action(3, 'chess_rematch');
     await game.action(1, 'chess_rematch');
+    expect(game.buttons(1), isEmpty);
+    expect(game.state.data.getNote('Chess'), contains('Waiting'));
     expect(jsonEncode(game.position), before);
     await game.action(2, 'chess_rematch');
     expect(game.match['phase'], 'playing');
     expect(game.board, hasLength(32));
     expect(game.position['rights'], 'KQkq');
+    expect(game.toolbars[1]!.boardHints!.markerAt(e1), isNull);
+    expect(game.toolbars[1]!.boardHints!.moves, isNotEmpty);
+  });
+
+  test('only the opponent can decide a pending draw offer', () async {
+    final game = await ScriptGame.load(script, ids: [1, 2, 3]);
+    addTearDown(game.dispose);
+    await game.action(3, 'chess_draw');
+    expect(game.state.dialogs, isEmpty);
+    await game.action(2, 'chess_draw');
+    final first = game.dialog.id;
+    await game.answer(2, 'accept');
+    await game.answer(3, 'accept');
+    await game.action(2, 'chess_draw');
+    expect(game.dialog.id, first);
+    expect(game.buttons(2), ['chess_resign']);
+    await game.answer(1, '');
+    expect(game.state.dialogs, isEmpty);
+    expect(game.match['offer'], 'b');
+    await game.action(1, 'chess_draw');
+    await game.answer(1, 'accept', dialogId: first);
+    expect(game.match['phase'], 'playing');
+    await game.answer(1, 'decline');
+    expect(game.match['offer'], isNull);
+    await game.action(2, 'chess_draw');
+    final stale = game.dialog.id;
+    await game.drag(1, 'e2e4');
+    expect(game.state.dialogs, isEmpty);
+    await game.answer(1, 'accept', dialogId: stale);
+    expect(game.match['phase'], 'playing');
+    expect(game.match['offer'], isNull);
+  });
+
+  test('hot-seat decisions require a fresh confirmation', () async {
+    final game = await ScriptGame.load(script, ids: [1]);
+    addTearDown(game.dispose);
+    await game.action(1, 'chess_resign');
+    final first = game.dialog.id;
+    await game.answer(1, '');
+    await game.drag(1, 'e2e4');
+    await game.action(1, 'chess_resign');
+    expect(game.dialog.title, 'Resign as Black?');
+    await game.answer(1, 'resign', dialogId: first);
+    expect(game.match['phase'], 'playing');
+    await game.answer(1, 'accept');
+    expect(game.match['phase'], 'playing');
+    await game.action(1, 'chess_draw');
+    expect(game.match['phase'], 'playing');
+    await game.answer(1, 'accept');
+    expect(game.match['result'], 'Draw by agreement.');
+    await game.action(1, 'chess_rematch');
+    expect(game.match['phase'], 'playing');
   });
 
   test('stalemate and seventy-five moves end automatically; fifty moves require a claim', () async {
@@ -393,9 +625,12 @@ void main() {
     );
     addTearDown(fifty.dispose);
     expect(fifty.match['phase'], 'playing');
-    await fifty.command(2, '/claim');
+    await fifty.action(2, 'chess_claim');
+    expect(fifty.state.dialogs, isEmpty);
     expect(fifty.match['phase'], 'playing');
-    await fifty.command(1, '/claim');
+    await fifty.action(1, 'chess_claim');
+    expect(fifty.dialog.title, contains('fifty-move'));
+    await fifty.answer(1, 'claim');
     expect(fifty.match['result'], contains('fifty-move'));
     final automatic = await ScriptGame.load(
       script,
@@ -415,20 +650,23 @@ void main() {
         (1, 'f3g1'),
         (2, 'f6g8'),
       ]) {
-        await game.command(id, '/move $move');
+        await game.drag(id, move);
       }
     }
 
     await cycle();
-    await game.command(1, '/move g1f3');
-    await game.command(2, '/move g8f6');
-    await game.command(1, '/move f3g1');
+    await game.drag(1, 'g1f3');
+    await game.drag(2, 'g8f6');
+    await game.drag(1, 'f3g1');
     final claiming = await ScriptGame.load(script, saved: game.stored);
     addTearDown(claiming.dispose);
-    await claiming.command(2, '/claim f6g8');
+    await claiming.action(2, 'chess_claim');
+    expect(claiming.dialog.title, contains('f6g8'));
+    expect(claiming.match['phase'], 'playing');
+    await claiming.answer(2, 'claim');
     expect(claiming.match['result'], contains('threefold'));
     expect(claiming.board['f6'], 'bn');
-    await game.command(2, '/move f6g8');
+    await game.drag(2, 'f6g8');
     expect(game.match['phase'], 'playing');
     await cycle();
     await cycle();
@@ -440,19 +678,22 @@ void main() {
     () async {
       final solo = await ScriptGame.load(script, ids: [0]);
       addTearDown(solo.dispose);
-      await solo.command(0, '/move e2e4');
-      await solo.command(0, '/move e7e5');
+      await solo.drag(0, 'e2e4');
+      await solo.drag(0, 'e7e5');
       expect(solo.position['turn'], 'w');
       final game = await ScriptGame.load(script, ids: [1, 2, 3]);
       addTearDown(game.dispose);
       await game.leave(2);
-      await game.command(1, '/move e2e4');
+      expect(game.buttons(3), ['chess_black']);
+      expect(game.state.data.getNote('Chess'), contains('Waiting'));
+      await game.drag(1, 'e2e4');
       expect(game.board['e2'], 'wp');
-      await game.command(3, '/black');
-      await game.command(1, '/move e2e4');
-      await game.command(1, '/draw');
+      await game.action(3, 'chess_black');
+      await game.drag(1, 'e2e4');
+      await game.action(1, 'chess_draw');
       expect(game.match['phase'], 'playing');
-      await game.command(3, '/draw');
+      expect(game.dialog.title, contains('White offers a draw'));
+      await game.answer(3, 'accept');
       expect(game.match['result'], 'Draw by agreement.');
     },
   );
@@ -462,7 +703,7 @@ void main() {
     () async {
       final game = await ScriptGame.load(script);
       addTearDown(game.dispose);
-      await game.command(1, '/move e2e4');
+      await game.drag(1, 'e2e4');
       final restored = await ScriptGame.load(script, saved: game.stored);
       addTearDown(restored.dispose);
       expect(restored.position, game.position);
@@ -503,12 +744,16 @@ void main() {
     () async {
       final game = await ScriptGame.load(script, ids: [0]);
       addTearDown(game.dispose);
-      await game.command(0, '/move e2e4');
+      await game.drag(0, 'e2e4');
+      expect(game.toolbars[0]!.boardHints!.moves, isNotEmpty);
       await game.join(2);
       expect(game.match['hotseat'], isFalse);
       expect((game.match['seats'] as Map)['b'], isNull);
+      expect(game.toolbars[0]!.boardHints!.moves, isEmpty);
+      expect(game.toolbars[2]!.boardHints!.moves, isEmpty);
       await game.action(2, 'chess_black');
-      await game.command(2, '/move e7e5');
+      expect(game.toolbars[2]!.boardHints!.moves, isNotEmpty);
+      await game.drag(2, 'e7e5');
       expect(game.board['e4'], 'wp');
       expect(game.board['e5'], 'bp');
     },
@@ -526,7 +771,7 @@ void main() {
         }, halfmove: 149),
       );
       addTearDown(game.dispose);
-      await game.command(1, '/move g6g7');
+      await game.drag(1, 'g6g7');
       expect(game.position['halfmove'], 150);
       expect(game.match['result'], 'White wins by checkmate.');
     },
@@ -538,7 +783,9 @@ void main() {
       saved: matchPosition({'a8': 'bk', 'e1': 'wk', 'h1': 'wr'}, halfmove: 99),
     );
     addTearDown(game.dispose);
-    await game.command(1, '/claim h1h2');
+    await game.action(1, 'chess_claim');
+    expect(game.dialog.title, contains('fifty-move rule with'));
+    await game.answer(1, 'claim');
     expect(game.match['result'], contains('fifty-move'));
     expect(game.board['h1'], 'wr');
     expect(game.board['h2'], isNull);
@@ -550,15 +797,19 @@ void main() {
       saved: matchPosition({'e1': 'wk', 'e8': 'bk', 'a7': 'wp', 'h8': 'br'}),
     );
     addTearDown(game.dispose);
-    await game.command(1, '/move a7a8');
+    await game.drag(1, 'a7a8');
     await game.action(1, 'chess_resign');
+    expect(game.dialog.title, 'Resign as White?');
+    expect(game.match['phase'], 'playing');
+    await game.answer(1, 'resign');
     expect(game.match['result'], 'Black wins by resignation.');
     final bare = await ScriptGame.load(
       script,
       saved: matchPosition({'e1': 'wk', 'e8': 'bk', 'a7': 'wp'}),
     );
     addTearDown(bare.dispose);
-    await bare.command(1, '/resign');
+    await bare.action(1, 'chess_resign');
+    await bare.answer(1, 'resign');
     expect(bare.match['result'], contains('Draw by resignation'));
   });
 }

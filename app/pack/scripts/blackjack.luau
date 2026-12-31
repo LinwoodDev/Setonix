@@ -10,6 +10,9 @@ local HandWidth = 6
 local Round
 local ActionLock = {busy = false}
 local Departed = {}
+local Controls = {}
+local RulesDialog
+local RulesSerial = 0
 local TableRef
 local DeckCell
 local DealerCell
@@ -103,15 +106,28 @@ end
 local function updateToolbar(id)
   local active = Round.phase == "playing" and currentSeat() and currentSeat().id == id
   local betweenRounds = Round.phase ~= "playing"
+  local canSwitch = betweenRounds and id == Round.host
+  local row = active and #Round.deck > 0 and Round.turn or nil
+  local previous = Controls[id]
+  if previous and previous.phase == Round.phase and previous.canSwitch == canSwitch
+    and previous.active == active and previous.row == row then return end
+  local moves, actions = {}, {}
+  if betweenRounds then
+    table.insert(actions, Setonix.toolbarAction("blackjack_start", Round.phase == "finished" and "Next round" or "Deal"))
+    if canSwitch then table.insert(actions, Setonix.toolbarAction("blackjack_rules", "Rules")) end
+  elseif active then
+    if row then
+      table.insert(moves, {from = DeckCell, targets = {{cell = TableRef:cell(0, row)}}})
+      table.insert(actions, Setonix.toolbarAction("blackjack_hit", "Hit"))
+    end
+    table.insert(actions, Setonix.toolbarAction("blackjack_stand", "Stand"))
+  end
   Setonix.player(id):setToolbar({
     editable = false,
-    actions = {
-      Setonix.server.toolbarAction("blackjack_start", Round.phase == "finished" and "Next round" or "Deal", betweenRounds),
-      Setonix.server.toolbarAction("blackjack_hit", "Hit", active and #Round.deck > 0),
-      Setonix.server.toolbarAction("blackjack_stand", "Stand", active),
-      Setonix.server.toolbarAction("blackjack_rules", "Switch rules", betweenRounds and id == Round.host, false),
-    },
+    boardHints = {table = Round.tableName, moves = moves},
+    actions = actions,
   })
+  Controls[id] = {phase = Round.phase, canSwitch = canSwitch, active = active, row = row}
 end
 
 local function updateNotes()
@@ -121,19 +137,12 @@ local function updateNotes()
     "",
   }
   if Round.phase == "ready" then
-    table.insert(lines, "Choose **Deal** to start.")
+    table.insert(lines, "Waiting for the first deal.")
   elseif Round.phase == "playing" then
     local seat = currentSeat()
     table.insert(lines, "**Player " .. seat.id .. "'s turn** · row " .. Round.turn)
-    table.insert(lines, "Choose **Hit** or **Stand**.")
   else
-    table.insert(lines, "Round complete. Choose **Next round** to play again.")
-  end
-  table.insert(lines, "")
-  if Round.phase == "playing" then
-    table.insert(lines, "[Hit](action:blackjack_hit) [Stand](action:blackjack_stand)")
-  else
-    table.insert(lines, "[" .. (Round.phase == "finished" and "Next round" or "Deal") .. "](action:blackjack_start)")
+    table.insert(lines, "Round complete.")
   end
   if Round.rules == "dealer" and #Round.dealer > 0 then
     local hidden = Round.phase == "playing"
@@ -159,8 +168,6 @@ local function updateNotes()
     or "The highest hand at or below 21 wins. Ties share the win.")
   table.insert(lines, "")
   table.insert(lines, "The host can switch rules between rounds. Late arrivals join the next round.")
-  table.insert(lines, "")
-  table.insert(lines, "[Switch rules](action:blackjack_rules)")
   Setonix.notes.set(ScoreNote, table.concat(lines, "\n"))
 end
 
@@ -184,18 +191,6 @@ local function draw(hand)
   return true
 end
 
-local function scoreboard(id)
-  local lines = {"Round " .. Round.number .. " (" .. Round.rules .. ")"}
-  if Round.rules == "dealer" and #Round.dealer > 0 then
-    local dealerScore = Round.phase == "playing" and score({Round.dealer[1]}) or score(Round.dealer)
-    table.insert(lines, "Dealer: " .. dealerScore .. (Round.phase == "playing" and " + hidden card" or ""))
-  end
-  for row, seat in ipairs(Round.players) do
-    table.insert(lines, "Player " .. seat.id .. " (row " .. row .. "): " .. score(seat.hand) .. " · " .. (seat.result or seat.status))
-  end
-  reply(id, table.concat(lines, "\n"))
-end
-
 local function finishRound()
   Round.phase = "finished"
   if Round.rules == "dealer" then
@@ -208,7 +203,6 @@ local function finishRound()
     while hasLiveHand and score(Round.dealer) < 17 and draw(Round.dealer) do end
     local dealerScore = score(Round.dealer)
     local dealerBlackjack = #Round.dealer == 2 and dealerScore == MaxScore
-    Setonix.broadcast("Dealer reveals " .. dealerScore .. (dealerBlackjack and " (blackjack)." or " points."))
     for _, seat in ipairs(Round.players) do
       local total = score(seat.hand)
       local natural = seat.status == "blackjack"
@@ -224,6 +218,9 @@ local function finishRound()
         seat.result = "push"
       else
         seat.result = "loss"
+      end
+      if seat.status ~= "left" then
+        reply(seat.id, "Dealer " .. dealerScore .. " · You " .. total .. " · " .. seat.result)
       end
     end
   else
@@ -248,10 +245,6 @@ local function finishRound()
     Setonix.broadcast(#winners == 0 and "No eligible hands. No winner this round."
       or "Winners: " .. table.concat(winners, ", ") .. " with " .. best .. " points.")
   end
-  for _, seat in ipairs(Round.players) do
-    Setonix.broadcast("Player " .. seat.id .. ": " .. score(seat.hand) .. " · " .. seat.result)
-  end
-  Setonix.broadcast("Round complete. Choose Next round to play again.")
 end
 
 local function advance()
@@ -259,12 +252,19 @@ local function advance()
     local seat = currentSeat()
     if seat.status == "waiting" then
       seat.status = "playing"
-      Setonix.broadcast("Player " .. seat.id .. "'s turn (row " .. Round.turn .. ", " .. score(seat.hand) .. " points).")
+      if #Round.players > 1 then reply(seat.id, "Your turn · row " .. Round.turn .. " · " .. score(seat.hand) .. " points") end
       return
     end
     Round.turn += 1
   end
   finishRound()
+end
+
+local function closeRules()
+  if not RulesDialog then return end
+  local dialog = RulesDialog
+  RulesDialog = nil
+  Setonix.send(Setonix.server.events.dialogsClosed({dialog}), Round.host)
 end
 
 local function start(id)
@@ -277,6 +277,7 @@ local function start(id)
     reply(id, "Join the game before dealing.")
     return
   end
+  closeRules()
   local previousRows = Round.rows or 1
   -- Clear old hands before reducing the bounds.
   for row = 1, previousRows do
@@ -306,7 +307,6 @@ local function start(id)
   for _, seat in ipairs(Round.players) do
     if score(seat.hand) == MaxScore then seat.status = "blackjack" end
   end
-  Setonix.broadcast("Round " .. Round.number .. " started: " .. Round.rules .. ". Two cards dealt to each player.")
   if Round.rules == "dealer" and score(Round.dealer) == MaxScore then
     finishRound()
   else
@@ -337,13 +337,10 @@ local function hit(id)
     seat.status = "stood"
   else
     local total = score(seat.hand)
-    reply(id, "Your score is " .. total .. ".")
     if total > MaxScore then
       seat.status = "bust"
-      Setonix.broadcast("Player " .. id .. " busted with " .. total .. ".")
     elseif total == MaxScore then
       seat.status = "stood"
-      Setonix.broadcast("Player " .. id .. " reached 21.")
     end
   end
   if seat.status ~= "playing" then
@@ -357,31 +354,9 @@ local function stand(id)
   if not canPlay(id) then return end
   local seat = currentSeat()
   seat.status = "stood"
-  Setonix.broadcast("Player " .. id .. " stands on " .. score(seat.hand) .. ".")
   Round.turn += 1
   advance()
   render()
-end
-
-local function rules(id, value)
-  if id ~= Round.host then
-    reply(id, "Only the host can change blackjack rules.")
-  elseif Round.phase == "playing" then
-    reply(id, "Rules can be changed between rounds.")
-  elseif value ~= "dealer" and value ~= "competitive" then
-    reply(id, "Use /rules dealer or /rules competitive.")
-  else
-    Round.rules = value
-    Setonix.broadcast("Blackjack rules: " .. value .. ". Dealer mode stands on all 17s; two-card blackjack beats other 21s.")
-  end
-end
-
-local function help(id)
-  reply(id, "Blackjack: get closest to 21 without going over. Aces count as 1 or 11.\n"
-    .. "Choose Deal, then Hit or Stand on your turn. Each player's hand is shown in their numbered row.\n"
-    .. "Competition: highest non-busted score wins; ties share the win. Dealer: beat the dealer, who stands on 17 (including soft 17).\n"
-    .. "The host can switch rules between rounds. Late joins play next round.\n"
-    .. "Commands: /deal, /hit, /stand (or /stay), /scores, /rules dealer|competitive, /help.")
 end
 
 -- Serialize actions even when Send yields to Dart/browser callbacks.
@@ -410,28 +385,40 @@ local function action(handler)
   end, ActionLock)
 end
 
-for name, handler in pairs({
-  start = function(event) start(event.source) end,
-  hit = function(event) hit(event.source) end,
-  stand = function(event) stand(event.source) end,
-  scores = function(event) scoreboard(event.source) end,
-  rules = function(event) rules(event.source, Round.rules == "dealer" and "competitive" or "dealer") end,
-  help = function(event) help(event.source) end,
-}) do
-  Setonix.events.action("blackjack_" .. name, action(handler))
+for name, handler in pairs({start = start, hit = hit, stand = stand}) do
+  Setonix.events.action("blackjack_" .. name, action(function(event) handler(event.source) end))
 end
 
-for name, handler in pairs({
-  deal = function(event) start(event.source) end,
-  hit = function(event) hit(event.source) end,
-  stand = function(event) stand(event.source) end,
-  stay = function(event) stand(event.source) end,
-  scores = function(event) scoreboard(event.source) end,
-  rules = function(event) rules(event.source, event.arguments[1]) end,
-  help = function(event) help(event.source) end,
-}) do
-  Setonix.commands.register(name, action(handler))
-end
+Setonix.events.action("blackjack_rules", Setonix.events.guard(function(event)
+  if event.source ~= Round.host or Round.phase == "playing" or RulesDialog then return end
+  RulesSerial += 1
+  RulesDialog = "blackjack_rules_" .. RulesSerial
+  Setonix.send(Setonix.server.events.dialogOpened({
+    id = RulesDialog,
+    title = "Blackjack rules",
+    actions = {
+      {id = "dealer", label = "Dealer"},
+      {id = "competitive", label = "Competition"},
+    },
+  }), event.source)
+end, ActionLock))
+
+local chooseRules = Setonix.events.guard(function(event)
+  local choice = event.value and event.value.buttonPressed
+  closeRules()
+  if choice ~= "dealer" and choice ~= "competitive" then return end
+  if Round.rules ~= choice then
+    Round.rules = choice
+    updateNotes()
+    save()
+  end
+end, ActionLock)
+
+Setonix.events.on("dialog_close_request", function(event)
+  if event.id == RulesDialog and event.source == Round.host and Round.phase ~= "playing" then
+    chooseRules(event)
+  end
+end)
 
 -- Treat a deck drag as Hit, and suppress the sandbox move itself. The card
 -- projection below completes the draw before advancing or ending the turn.
@@ -458,16 +445,15 @@ Setonix.events.block({"note_changed", "note_removed"}, function(event) return ev
 
 Setonix.events.on("user_joined", function(event)
   Departed[event.player.id] = nil
+  Controls[event.player.id] = nil
   if Round.host == nil then Round.host = event.player.id end
   updateToolbar(event.player.id)
-  help(event.player.id)
-  if Round.phase == "playing" then
-    reply(event.player.id, "A round is in progress. You can join the next round.")
-  end
 end)
 
 Setonix.events.on("user_left", function(event)
   Departed[event.player.id] = true
+  Controls[event.player.id] = nil
+  if event.player.id == Round.host then RulesDialog = nil end
   if ActionLock.busy then return end
   ActionLock.busy = true
   local ok, failure = pcall(function()
@@ -481,6 +467,7 @@ end)
 
 Setonix.events.on("world_saving", save)
 Setonix.events.on("world_closing", function()
+  closeRules()
   save()
   DealerCell:layout(nil)
   for row = 1, Round.rows or 1 do

@@ -137,6 +137,52 @@ local function parse_vector_string(str)
   return nil, nil
 end
 
+local function normalize_board_hints(hints)
+  if hints == nil then return nil end
+  local result = { table = hints.table or "", names = copy_array(), markers = copy_array() }
+  local ids = {}
+
+  local function append_cell(row, cell)
+    local pos = normalize_position(cell, nil, result.table)
+    if pos.table ~= result.table or type(pos.x) ~= "number" or pos.x % 1 ~= 0
+      or type(pos.y) ~= "number" or pos.y % 1 ~= 0 then
+      error("Board hints require integer coordinates on the specified table", 3)
+    end
+    table.insert(row, pos.x)
+    table.insert(row, pos.y)
+  end
+
+  -- Both move targets and permanent markers use [x, y, zero-based marker id].
+  local function append_marker(row, hint, default_marker)
+    local name = hint.marker or default_marker
+    if type(name) ~= "string" or name == "" then error("Board markers require a name", 3) end
+    if ids[name] == nil then
+      ids[name] = #result.names
+      table.insert(result.names, name)
+    end
+    append_cell(row, hint.cell)
+    table.insert(row, ids[name])
+  end
+
+  -- An omitted move list is unrestricted. An empty array locks the board.
+  if hints.moves ~= nil then
+    result.moves = copy_array()
+    for _, move in ipairs(hints.moves) do
+      local row = copy_array()
+      append_cell(row, move.from)
+      local index = move.index or 0
+      if type(index) ~= "number" or index < 0 or index % 1 ~= 0 then
+        error("Board hints require a non-negative integer object index", 2)
+      end
+      table.insert(row, index)
+      for _, target in ipairs(move.targets) do append_marker(row, target, "move") end
+      table.insert(result.moves, row)
+    end
+  end
+  for _, marker in ipairs(hints.markers or {}) do append_marker(result.markers, marker) end
+  return result
+end
+
 local function normalize_toolbar(toolbar)
   local actions = copy_array()
   for _, action in ipairs((toolbar and toolbar.actions) or {}) do
@@ -150,6 +196,7 @@ local function normalize_toolbar(toolbar)
   return {
     editable = toolbar == nil or toolbar.editable ~= false,
     actions = actions,
+    boardHints = normalize_board_hints(toolbar and toolbar.boardHints),
   }
 end
 

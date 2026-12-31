@@ -181,6 +181,17 @@ void main() {
       expect(camera.localToGlobal(Vector2(1024, 896)).y, lessThan(hand.y));
     }
 
+    final pan = await tester.startGesture(
+      _boardOrigin + const Offset(300, 180),
+      kind: PointerDeviceKind.mouse,
+      buttons: kSecondaryMouseButton,
+    );
+    await pan.moveBy(const Offset(35, 0));
+    await pan.up();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(camera.localToGlobal(Vector2(384, 0)).x, closeTo(335, 0.01));
+    expect(camera.viewfinder.zoom, initialZoom);
+
     board.setZoom(0.75);
     camera.viewfinder.position = Vector2(384, 596);
     await tester.pump(const Duration(milliseconds: 16));
@@ -225,6 +236,15 @@ void main() {
 
   const source = VectorDefinition(1, 1);
   const target = VectorDefinition(2, 1);
+  const active = GameToolbar(
+    editable: false,
+    boardHints: BoardHints(
+      names: ['move'],
+      moves: [
+        [1, 1, 0, 2, 1, 0],
+      ],
+    ),
+  );
   final die = GameObject(ItemLocation('core', 'd6'), variation: '6');
   final start = _boardOrigin + const Offset(192, 192);
   final end = _boardOrigin + const Offset(320, 192);
@@ -265,6 +285,85 @@ void main() {
       },
     );
 
+    testWidgets('scripted targets restrict ${kind.name} drags and taps', (
+      tester,
+    ) async {
+      final board = await openWithDie(tester);
+      const locked = GameToolbar(
+        editable: false,
+        boardHints: BoardHints(moves: []),
+      );
+      Future<void> toolbar(GameToolbar controls) async {
+        board.bloc.add(ToolbarUpdated(controls));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+
+      await toolbar(locked);
+      final camera = board.camera.viewfinder.position.clone();
+      final blocked = await tester.startGesture(start, kind: kind);
+      await blocked.moveTo(end);
+      await tester.pump();
+      expect(board.dragging, isNull);
+      await blocked.up();
+      expect(board.camera.viewfinder.position, camera);
+      await toolbar(active);
+      final drag = await tester.startGesture(start, kind: kind);
+      await drag.moveTo(end);
+      await tester.pump();
+      expect(board.targetMarker(target), 'move');
+      expect(board.targetMarker(VectorDefinition.zero), isNull);
+      await toolbar(locked);
+      await drag.up();
+      await tester.pump();
+      expect(board.preview, isNull);
+      expect(board.bloc.state.table.getCell(source).objects, [die]);
+
+      await toolbar(active);
+      await tester.tapAt(start, kind: kind);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(board.bloc.state.showHand, isTrue);
+      expect(board.targetMarker(target), 'move');
+      await tester.tapAt(end, kind: kind);
+      expect(board.preview?.to, target);
+      for (var i = 0; i < 80 && board.preview != null; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(board.preview, isNull);
+      expect(board.bloc.state.table.getCell(target).objects, [die]);
+      expect(board.bloc.state.showHand, isFalse);
+      await tester.pump(kDoubleTapMinTime);
+    });
+
+    testWidgets('direct ${kind.name} drag survives a toolbar refresh', (
+      tester,
+    ) async {
+      final board = await openWithDie(tester);
+      board.bloc.add(const ToolbarUpdated(active));
+      await tester.pump(const Duration(milliseconds: 16));
+      final drag = await tester.startGesture(start, kind: kind);
+      await drag.moveTo(start + const Offset(45, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(board.dragging, (source, 0));
+      expect(board.bloc.state.showHand, isFalse);
+
+      // Another action changes while the player is still holding the piece.
+      final refreshed = GameToolbarMapper.fromJson(active.toJson()).copyWith(
+        actions: [const ToolbarAction(id: 'draw', label: 'Offer draw')],
+      );
+      board.bloc.add(ToolbarUpdated(refreshed));
+      await tester.pump(const Duration(milliseconds: 16));
+      await drag.moveTo(end);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(board.targetMarker(target), 'move');
+      await drag.up();
+      expect(board.preview?.to, target);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(board.bloc.state.showHand, isFalse);
+    });
+
     testWidgets('a single piece drags directly with ${kind.name}', (
       tester,
     ) async {
@@ -304,6 +403,29 @@ void main() {
       expect(board.bloc.state.showHand, isFalse);
     });
   }
+
+  testWidgets('right and middle drags pan from a piece without picking it up', (
+    tester,
+  ) async {
+    final board = await openWithDie(tester);
+    final view = board.camera.viewfinder;
+    for (final button in [kSecondaryMouseButton, kMiddleMouseButton]) {
+      final before = view.position.clone();
+      final gesture = await tester.startGesture(
+        start,
+        kind: PointerDeviceKind.mouse,
+        buttons: button,
+      );
+      await gesture.moveBy(const Offset(20, 10));
+      await gesture.moveBy(const Offset(12, 6));
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(view.position, before - Vector2(32, 16));
+      expect(board.bloc.state.table.getCell(source).objects, [die]);
+      expect(board.contextMenuController.isShown, isFalse);
+      expect(board.bloc.state.showHand, isFalse);
+    }
+  });
 
   testWidgets('double clicking with the mouse never opens a context menu', (
     tester,

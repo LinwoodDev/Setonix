@@ -1,4 +1,13 @@
 {
   "script": "blackjack.luau",
+  "markers": {
+    "selection": [
+      { "type": "corners", "color": "#FFBD4F" }
+    ],
+    "move": [
+      { "type": "fill", "color": "#25BD94", "opacity": 0.18 },
+      { "type": "border", "color": "#25BD94" }
+    ]
+  },
   "preview": "textures/games/blackjack.png"
 }

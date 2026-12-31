@@ -113,6 +113,33 @@ export type SetonixTables = {
 	get: (table_name: string) -> SetonixTable,
 }
 
+export type SetonixBoardCell = SetonixCell | {x: number, y: number, table: string?} | string
+
+export type SetonixBoardMove = {
+	from: SetonixBoardCell,
+	index: number?,
+	targets: {{cell: SetonixBoardCell, marker: string?}},
+}
+
+export type SetonixBoardHints = {
+	table: string?,
+	moves: {SetonixBoardMove}?,
+	markers: {{cell: SetonixBoardCell, marker: string}}?,
+}
+
+export type SetonixToolbarAction = {
+	id: string,
+	label: string,
+	enabled: boolean?,
+	showInToolbar: boolean?,
+}
+
+export type SetonixToolbar = {
+	editable: boolean?,
+	actions: {SetonixToolbarAction}?,
+	boardHints: SetonixBoardHints?,
+}
+
 export type SetonixServerEvents = {
 	cellSwitched: (cell: any, selected: boolean?, teleport: boolean?) -> any,
 	backgroundChanged: (background: any) -> any,
@@ -127,7 +154,7 @@ export type SetonixServerEvents = {
 	objectsMoved: (from_cell: any, to_cell: any, objects: any, target: any?) -> any,
 	cellHideChanged: (cell: any, hide: boolean?, object: number?) -> any,
 	message: (message: string, author: any?) -> any,
-	toolbarUpdated: (toolbar: any) -> any,
+	toolbarUpdated: (toolbar: SetonixToolbar?) -> any,
 	boardTilesSpawned: (table_name: string, tiles: any) -> any,
 	boardTilesChanged: (table_name: string, tiles: any) -> any,
 	dialogOpened: (dialog: any) -> any,
@@ -139,8 +166,8 @@ export type SetonixServer = {
 	process: (event: any, force: boolean?) -> any,
 	message: (message: string, target: any?, author: any?) -> any,
 	broadcast: (message: string, author: any?) -> any,
-	setToolbar: (toolbar: any, target: any?) -> any,
-	toolbarAction: (id: string, label: string, enabled: boolean?, showInToolbar: boolean?) -> any,
+	setToolbar: (toolbar: SetonixToolbar?, target: any?) -> any,
+	toolbarAction: (id: string, label: string, enabled: boolean?, showInToolbar: boolean?) -> SetonixToolbarAction,
 	events: SetonixServerEvents,
 }
 
@@ -161,9 +188,17 @@ export type SetonixRequests = {
 	toolbarAction: (action_id: string, force: boolean?) -> any,
 }
 
-export type SetonixPlayers = ((self: SetonixPlayers) -> {any}) & {
-	all: () -> {any},
-	get: (player_id: number) -> any,
+export type SetonixPlayer = {
+	id: number,
+	sendMessage: (self: SetonixPlayer, message: string, author: number?) -> (),
+	setToolbar: (self: SetonixPlayer, toolbar: SetonixToolbar?) -> (),
+	isOnline: (self: SetonixPlayer) -> boolean,
+	equals: (self: SetonixPlayer, other: SetonixPlayer | number) -> boolean,
+}
+
+export type SetonixPlayers = ((self: SetonixPlayers) -> {SetonixPlayer}) & {
+	all: () -> {SetonixPlayer},
+	get: (player_id: number) -> SetonixPlayer,
 }
 
 export type SetonixCells = ((self: SetonixCells, position_or_x: any, y: number?, table_name: string?) -> SetonixCell) & {
@@ -191,8 +226,8 @@ export type SetonixDef = {
 	namespace: () -> string,
 	game: () -> string,
 	pluginId: () -> string,
-	getPlayers: () -> any,
-	player: (player_id: number) -> any,
+	getPlayers: () -> {SetonixPlayer},
+	player: (player_id: number) -> SetonixPlayer,
 	currentTable: () -> SetonixTable,
 	getTable: (table_name: string) -> SetonixTable,
 	cell: (position_or_x: any, y: number?, table_name: string?) -> SetonixCell,
@@ -203,8 +238,8 @@ export type SetonixDef = {
 	log: (message: string) -> (),
 	message: (message: string, target: any?, author: any?) -> any,
 	broadcast: (message: string, author: any?) -> any,
-	toolbarAction: (id: string, label: string, enabled: boolean?, showInToolbar: boolean?) -> any,
-	setToolbar: (toolbar: any, target: any?) -> any,
+	toolbarAction: (id: string, label: string, enabled: boolean?, showInToolbar: boolean?) -> SetonixToolbarAction,
+	setToolbar: (toolbar: SetonixToolbar?, target: any?) -> any,
 	moveObjects: (from_cell: any, to_cell: any, objects: any, target: any?) -> any,
 	on: (event_name: string, handler: (event: any) -> any) -> any,
 	listen: (event_name: string, handler: (event: any) -> any) -> any,

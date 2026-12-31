@@ -331,6 +331,41 @@ Available helpers:
 
 The flat aliases `Setonix.send`, `Setonix.process`, `Setonix.message`, `Setonix.broadcast`, `Setonix.setToolbar`, and `Setonix.toolbarAction` remain available too.
 
+## Illustrated dialog choices
+
+A dialog action can include a `figure` from the pack. The client draws the same sprite as the board without downloading another image. Both the picture and the label submit the action ID.
+
+```lua
+local queen = {
+  id = "q",
+  label = "Queen",
+  figure = Setonix.object(Setonix.namespace() .. ":chess_white", {variation = "queen"}),
+}
+```
+
+## Board hints
+
+Include `boardHints` in the player's toolbar when their legal moves change. The client highlights targets on selection or drag and checks drops locally. Always validate moves in your script too.
+
+```lua
+local board = Setonix.tables.get("")
+Setonix.player(id):setToolbar({
+  editable = false,
+  boardHints = {
+    table = "",
+    moves = {{
+      from = board:cell(5, 7), index = 0,
+      targets = {{cell = board:cell(5, 5), marker = "move"}},
+    }},
+    markers = {{cell = board:cell(3, 2), marker = "portal"}},
+  },
+})
+```
+
+Omit `moves` for free movement or send `moves = {}` to lock every piece. The object index starts at zero. Use the parent cell for a merged area. Entries in `markers` stay visible independently of selection.
+
+In the game mode editor, open **Markers** to customize `selection`, `move`, `capture` and `check`, or add names such as `portal`. Combine dots, rings, corners, borders, fills and pack textures in layers above or below the pieces. Styles stay in the pack.
+
 ## Interactive notes
 
 Notes support Markdown links to other notes and buttons for game actions:

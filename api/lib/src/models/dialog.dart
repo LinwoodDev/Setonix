@@ -1,5 +1,7 @@
 import 'package:dart_mappable/dart_mappable.dart';
 
+import 'cell.dart';
+
 part 'dialog.mapper.dart';
 
 @MappableClass()
@@ -163,8 +165,9 @@ final class GameDialogDropdownOption with GameDialogDropdownOptionMappable {
 final class GameDialogButton with GameDialogButtonMappable {
   final String label;
   final String? id;
+  final GameObject? figure;
 
-  GameDialogButton(this.label, {this.id});
+  GameDialogButton(this.label, {this.id, this.figure});
 
   String get idOrLabel => id ?? label;
 }

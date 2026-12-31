@@ -37,6 +37,39 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'a guest’s move targets and decisions stay off the host board',
+    () async {
+      final session = _Multiplayer();
+      addTearDown(session.close);
+      addTearDown(session.updates.close);
+      final world = _open(session);
+      addTearDown(world.close);
+      final server = world.pluginSystem.server;
+      await server.sendEvent(
+        const ToolbarUpdated(GameToolbar(boardHints: BoardHints(moves: []))),
+        target: 2,
+        plugin: 'test',
+      );
+      await server.sendEvent(
+        DialogOpened(GameDialog(id: 'guest', title: 'Choose a piece')),
+        target: 2,
+        plugin: 'test',
+      );
+      final delivered = world.stream.firstWhere(
+        (s) => s.world.dialogs.isNotEmpty && s.world.dialogs.last.id == 'host',
+      );
+      await server.sendEvent(
+        DialogOpened(GameDialog(id: 'host', title: 'Resign?')),
+        target: 0,
+        plugin: 'test',
+      );
+      final state = (await delivered).world;
+      expect(state.toolbar.boardHints, isNull);
+      expect(state.dialogs.single.id, 'host');
+    },
+  );
+
+  test(
     'each world detaches its network stream as soon as close starts',
     () async {
       final session = _Multiplayer();

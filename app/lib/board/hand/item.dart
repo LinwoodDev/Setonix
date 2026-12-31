@@ -19,6 +19,7 @@ import 'package:setonix/board/hand/view.dart';
 import 'package:setonix/helpers/asset.dart';
 import 'package:setonix/helpers/secondary.dart';
 import 'package:setonix/helpers/drag.dart';
+import 'package:setonix_api/setonix_api.dart' show VectorDefinition;
 
 class HandItemDragCursorHitbox extends PositionComponent
     with CollisionCallbacks {
@@ -162,6 +163,13 @@ abstract class HandItem<T> extends PositionComponent
 
   GameHand get hand => findParent<GameHand>()!;
 
+  (VectorDefinition, int)? get moveOrigin => null;
+  bool get canDrag {
+    if (!game.hasMoveRules) return true;
+    final origin = moveOrigin;
+    return origin != null && game.canDrag(origin.$1, origin.$2);
+  }
+
   String getLabel(ClientWorldState state);
 
   Future<Sprite?> loadIcon(ClientWorldState state);
@@ -180,6 +188,7 @@ abstract class HandItem<T> extends PositionComponent
   }
 
   void _resetPosition() {
+    if (_isDraggingItem && game.dragging == moveOrigin) game.dragging = null;
     _isDraggingItem = false;
     _isScrolling = false;
     _isInputRecognized = false;
@@ -380,6 +389,7 @@ abstract class HandItem<T> extends PositionComponent
   @override
   void onTapDown(TapDownEvent event) {
     super.onTapDown(event);
+    if (!canDrag) return;
     _showInputIndicator(event.localPosition, active: isPrecisePointer);
   }
 
@@ -398,7 +408,7 @@ abstract class HandItem<T> extends PositionComponent
   @override
   void onDragStart(DragStartEvent event) {
     super.onDragStart(event);
-    if (game.isMultiTouchGesture) return;
+    if (game.isMultiTouchGesture || !canDrag) return;
     game.world.add(
       _cursorHitbox = HandItemDragCursorHitbox(
         item: this,
@@ -413,6 +423,11 @@ abstract class HandItem<T> extends PositionComponent
     super.onDragUpdate(event);
     if (game.isMultiTouchGesture) {
       _resetPosition();
+      return;
+    }
+    if (!canDrag) {
+      if (_cursorHitbox != null) _resetPosition();
+      hand.dragScroll(event.localDelta.x);
       return;
     }
     if (_cursorHitbox == null) return;
@@ -438,6 +453,7 @@ abstract class HandItem<T> extends PositionComponent
       return;
     }
     _isDraggingItem = true;
+    if (game.hasMoveRules) game.dragging = moveOrigin;
     if (_label.parent != null) _label.removeFromParent();
     priority = priorityDragging;
     final effectController = EffectController(duration: 0.5);
@@ -472,7 +488,10 @@ abstract class HandItem<T> extends PositionComponent
 
   @override
   void onDragEnd(DragEndEvent event) {
-    if (_isMovingItem && !game.isMultiTouchGesture) {
+    if (_cursorHitbox != null &&
+        canDrag &&
+        _isMovingItem &&
+        !game.isMultiTouchGesture) {
       // Finish Flame's lazy hit test so it pops the camera from currentCameras.
       final zone = game
           .componentsAtPoint(_last)
@@ -487,12 +506,19 @@ abstract class HandItem<T> extends PositionComponent
 
   @override
   void onDragCancel(DragCancelEvent event) {
-    super.onDragCancel(event);
     _resetPosition();
+    super.onDragCancel(event);
+  }
+
+  @override
+  void onRemove() {
+    if (_cursorHitbox != null) _resetPosition();
+    super.onRemove();
   }
 
   @override
   void onContextMenu(Vector2 position) {
+    if (game.hasMoveRules && !bloc.state.world.toolbar.editable) return;
     final items = contextItemsBuilder;
     if (items == null) return;
     game.showContextMenu(

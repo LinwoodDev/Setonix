@@ -4,6 +4,7 @@ import 'package:setonix/src/generated/i18n/app_localizations.dart';
 import 'package:material_leap/material_leap.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:setonix/bloc/editor.dart';
+import 'package:setonix/pages/editor/markers.dart';
 import 'package:setonix_api/setonix_api.dart';
 
 class ModeEditorDialog extends StatefulWidget {
@@ -38,7 +39,7 @@ class _ModeEditorDialogState extends State<ModeEditorDialog> {
     if (value == null) return const SizedBox();
 
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: ResponsiveAlertDialog(
         title: Text(widget.name),
         constraints: const BoxConstraints(
@@ -48,6 +49,8 @@ class _ModeEditorDialogState extends State<ModeEditorDialog> {
         content: Column(
           children: [
             TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
               tabs: [
                 HorizontalTab(
                   icon: const Icon(PhosphorIconsLight.textT),
@@ -60,6 +63,10 @@ class _ModeEditorDialogState extends State<ModeEditorDialog> {
                 HorizontalTab(
                   icon: const Icon(PhosphorIconsLight.mapTrifold),
                   label: Text(AppLocalizations.of(context).tables),
+                ),
+                HorizontalTab(
+                  icon: const Icon(PhosphorIconsLight.target),
+                  label: Text(AppLocalizations.of(context).markers),
                 ),
               ],
             ),
@@ -256,6 +263,12 @@ class _ModeEditorDialogState extends State<ModeEditorDialog> {
                         ),
                       ),
                     ],
+                  ),
+                  ModeMarkersEditor(
+                    markers: value.markers,
+                    onChanged: (markers) => setState(() {
+                      _value = value.copyWith(markers: markers);
+                    }),
                   ),
                 ],
               ),

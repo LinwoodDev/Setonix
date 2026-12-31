@@ -284,6 +284,7 @@ class GameDialogButtonMapper extends ClassMapperBase<GameDialogButton> {
   static GameDialogButtonMapper ensureInitialized() {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = GameDialogButtonMapper._());
+      GameObjectMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -302,15 +303,26 @@ class GameDialogButtonMapper extends ClassMapperBase<GameDialogButton> {
     _$id,
     opt: true,
   );
+  static GameObject? _$figure(GameDialogButton v) => v.figure;
+  static const Field<GameDialogButton, GameObject> _f$figure = Field(
+    'figure',
+    _$figure,
+    opt: true,
+  );
 
   @override
   final MappableFields<GameDialogButton> fields = const {
     #label: _f$label,
     #id: _f$id,
+    #figure: _f$figure,
   };
 
   static GameDialogButton _instantiate(DecodingData data) {
-    return GameDialogButton(data.dec(_f$label), id: data.dec(_f$id));
+    return GameDialogButton(
+      data.dec(_f$label),
+      id: data.dec(_f$id),
+      figure: data.dec(_f$figure),
+    );
   }
 
   @override
@@ -378,7 +390,8 @@ extension GameDialogButtonValueCopy<$R, $Out>
 /// @nodoc
 abstract class GameDialogButtonCopyWith<$R, $In extends GameDialogButton, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
-  $R call({String? label, String? id});
+  GameObjectCopyWith<$R, GameObject, GameObject>? get figure;
+  $R call({String? label, String? id, GameObject? figure});
   GameDialogButtonCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   );
@@ -394,16 +407,22 @@ class _GameDialogButtonCopyWithImpl<$R, $Out>
   late final ClassMapperBase<GameDialogButton> $mapper =
       GameDialogButtonMapper.ensureInitialized();
   @override
-  $R call({String? label, Object? id = $none}) => $apply(
-    FieldCopyWithData({
-      if (label != null) #label: label,
-      if (id != $none) #id: id,
-    }),
-  );
+  GameObjectCopyWith<$R, GameObject, GameObject>? get figure =>
+      $value.figure?.copyWith.$chain((v) => call(figure: v));
+  @override
+  $R call({String? label, Object? id = $none, Object? figure = $none}) =>
+      $apply(
+        FieldCopyWithData({
+          if (label != null) #label: label,
+          if (id != $none) #id: id,
+          if (figure != $none) #figure: figure,
+        }),
+      );
   @override
   GameDialogButton $make(CopyWithData data) => GameDialogButton(
     data.get(#label, or: $value.label),
     id: data.get(#id, or: $value.id),
+    figure: data.get(#figure, or: $value.figure),
   );
 
   @override

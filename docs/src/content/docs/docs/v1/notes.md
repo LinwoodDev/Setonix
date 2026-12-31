@@ -41,7 +41,7 @@ The ID must match an enabled action in the player's current toolbar. Missing or 
 
 Open **Chat** from the toolbar or press **T** while the board has focus. Enter a message and send it to the world. Messages show their author, and the app indicates new messages while chat is closed.
 
-Modes may register `/command` and `!command` handlers. For example, Blackjack accepts `/deal`, `/hit`, `/stand`, `/scores`, and `/help`. Available commands depend on the mode. Dedicated-server console commands are entered in the server's terminal.
+Chess and Blackjack use the board, toolbar and dialogs for gameplay. Chat is for talking to other players. Custom modes can register their own commands.
 
 ## Server dialogs
 

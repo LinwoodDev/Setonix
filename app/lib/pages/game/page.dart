@@ -361,6 +361,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
     canPop: false,
     onPopInvokedWithResult: (didPop, result) {
       if (didPop) return;
+      if (_game?.dismissDialog() == true) return;
       if (_closePanel()) return;
       unawaited(_leaveGame(back: true, result: result));
     },
@@ -562,13 +563,8 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                                         GameWidget(
                                           game: game,
                                           focusNode: _focusNode,
-                                          initialActiveOverlays: [
-                                            'dialogs',
-                                            'filter',
-                                          ],
+                                          initialActiveOverlays: ['filter'],
                                           overlayBuilderMap: {
-                                            'dialogs': (context, game) =>
-                                                GameDialogOverlay(),
                                             'filter': (context, game) =>
                                                 GameFilterView(),
                                           },
@@ -781,6 +777,8 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                                   _openMultiplayer(context);
                                 },
                               ),
+                            if (state.world.gameState == GameState.play)
+                              const Positioned.fill(child: GameDialogOverlay()),
                           ],
                         );
                       },
