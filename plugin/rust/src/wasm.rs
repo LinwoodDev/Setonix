@@ -107,6 +107,11 @@ extern "C" fn __imported_wasi_snapshot_preview1_fd_seek(_: u32, _: i64, _: u32, 
     8
 }
 #[unsafe(no_mangle)]
+extern "C" fn __imported_wasi_snapshot_preview1_poll_oneoff(_: u32, _: u32, _: u32, _: u32) -> u32 {
+    // WASI SDK 35 links synchronous polling, which cannot block the browser.
+    58 // ENOTSUP
+}
+#[unsafe(no_mangle)]
 extern "C" fn __imported_wasi_snapshot_preview1_proc_exit(code: u32) -> ! {
     flutter_rust_bridge::for_generated::wasm_bindgen::throw_str(&format!(
         "Luau runtime exited ({code})"

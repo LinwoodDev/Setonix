@@ -157,8 +157,9 @@ class GameCell extends PositionComponent
     if (object == null ||
         object.hidden ||
         cell?.merge != null ||
-        !state.isCellVisible(from))
+        !state.isCellVisible(from)) {
       return null;
+    }
     final piece = children.whereType<_GameCellObjectComponent>().singleOrNull;
     if (piece == null || piece.isRemoving) return null;
     return PieceDrag._(this, piece, from, object, event);
@@ -748,8 +749,9 @@ class PieceDrag {
     if (state.tableName != _from.table ||
         cell?.objects.singleOrNull != _object ||
         cell?.merge != null ||
-        !state.isCellVisible(_from))
+        !state.isCellVisible(_from)) {
       return;
+    }
     _source.bloc.process(
       ObjectsMoved(_from.table, [0], _from.position, target.toDefinition()),
     );

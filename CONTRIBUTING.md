@@ -57,8 +57,10 @@ are separate Astro projects, each with its own pnpm manifest and lockfile.
 Use the Flutter version in `app/pubspec.yaml`, the Rust toolchain pinned at
 the repository root, and each website's pinned `packageManager` version.
 On Linux, install the Flutter desktop build dependencies, `libsecret-1-dev`
-and `libjsoncpp-dev`. On Windows, install the Visual Studio build tools
-with ATL and follow the symlink instructions below.
+and `libjsoncpp-dev`. Native window support also needs `pkg-config`,
+`libgtk-3-dev`, `libx11-dev` and `libxi-dev` for builds and Flutter tests.
+On Windows, install the Visual Studio build tools with ATL and follow the
+symlink instructions below.
 
 From the repository root, generate the core pack and start the client.
 

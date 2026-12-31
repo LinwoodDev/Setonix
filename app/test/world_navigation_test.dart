@@ -1,8 +1,8 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -22,6 +22,35 @@ import 'package:setonix/src/generated/i18n/app_localizations.dart';
 import 'package:setonix/widgets/game_mode.dart';
 import 'package:setonix_api/setonix_api.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:window_manager/window_manager.dart';
+
+class _Window extends Fake implements Window {
+  late FutureOr<void> Function(WindowEvent) onEvent;
+  bool disposed = false;
+
+  @override
+  ListenerId addListener(FutureOr<void> Function(WindowEvent) callback) {
+    onEvent = callback;
+    return 1;
+  }
+
+  @override
+  bool removeListener(ListenerId listenerId) => listenerId == 1;
+
+  @override
+  void dispose() => disposed = true;
+
+  Future<void> requestClose(EventRequest request) async {
+    await onEvent(WindowCloseRequestedEvent(windowId: 1, request: request));
+  }
+}
+
+class _CloseRequest extends Fake implements EventRequest {
+  bool cancelled = false;
+
+  @override
+  bool cancel() => cancelled = true;
+}
 
 class _DataSystem extends Fake implements TypedKeyFileSystem<SetonixData> {
   final files = <FileSystemFile<SetonixData>>[];
@@ -117,7 +146,7 @@ void main() {
     );
   }
 
-  GoRouter gameRouter() {
+  GoRouter gameRouter({Window? window}) {
     final router = GoRouter(
       initialLocation: '/game/Saved',
       routes: [
@@ -127,7 +156,10 @@ void main() {
         ),
         GoRoute(
           path: '/game/:name',
-          builder: (_, state) => GamePage(name: state.pathParameters['name']),
+          builder: (_, state) => GamePage(
+            name: state.pathParameters['name'],
+            getWindow: () => window,
+          ),
         ),
       ],
     );
@@ -258,22 +290,12 @@ void main() {
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-    const channel = MethodChannel('window_manager');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final calls = <MethodCall>[];
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return null;
-    });
-    addTearDown(() {
-      debugDefaultTargetPlatformOverride = null;
-      messenger.setMockMethodCallHandler(channel, null);
-    });
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final window = _Window();
     final fileSystem = _FileSystem();
     fileSystem.worldSystem.read = (_) async =>
         SetonixData.empty().setMetadata(const FileMetadata(name: 'Open world'));
-    final router = gameRouter();
+    final router = gameRouter(window: window);
     await tester.pumpWidget(
       await provideGameDependencies(fileSystem, app(router, fileSystem)),
     );
@@ -286,20 +308,20 @@ void main() {
     });
     expect(await tester.binding.handlePopRoute(), isTrue);
     await tester.pump();
-    await messenger.handlePlatformMessage(
-      channel.name,
-      const StandardMethodCodec().encodeMethodCall(
-        const MethodCall('onEvent', {'eventName': 'close'}),
-      ),
-      (_) {},
-    );
-    expect(calls.where((call) => call.method == 'close'), isEmpty);
+    final request = _CloseRequest();
+    var finished = false;
+    final closing = window.requestClose(request).then((_) => finished = true);
+    await tester.pump();
+    expect(finished, isFalse);
+    final duplicate = _CloseRequest();
+    await window.requestClose(duplicate);
+    expect(duplicate.cancelled, isTrue);
 
     allowWrite.complete();
     for (
       var i = 0;
       i < 200 &&
-          calls.every((call) => call.method != 'close') &&
+          !finished &&
           router.routeInformationProvider.value.uri.path != '/';
       i++
     ) {
@@ -308,10 +330,13 @@ void main() {
       );
       await tester.pump();
     }
-    expect(calls.where((call) => call.method == 'close'), hasLength(1));
+    expect(finished, isTrue);
+    await closing;
+    expect(request.cancelled, isFalse);
     expect(router.routeInformationProvider.value.uri.path, '/game/Saved');
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
+    expect(window.disposed, isTrue);
     expect(tester.takeException(), isNull);
   });
 

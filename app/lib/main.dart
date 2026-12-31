@@ -127,7 +127,7 @@ class SetonixApp extends StatelessWidget {
           LocaleNamesLocalizationsDelegate(),
         ],
         builder: (context, child) {
-          if (!state.nativeTitleBar) {
+          if (!kIsWeb && isWindow && !state.nativeTitleBar) {
             child = virtualWindowFrameBuilder(context, child);
           }
           return child ?? Container();

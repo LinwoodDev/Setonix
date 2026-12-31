@@ -67,6 +67,22 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# lw_sysapi 563ff95 unregisters handlers after Flutter has disposed its
+# messenger. Omit those two calls in the build tree until fixed upstream.
+get_target_property(sysapi_dir lw_sysapi_plugin SOURCE_DIR)
+set(sysapi_source "${sysapi_dir}/lw_sysapi_plugin_c_api.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${sysapi_source}")
+file(READ "${sysapi_source}" sysapi_code)
+string(REPLACE "    drop_channel_->SetMethodCallHandler(nullptr);\n    channel_->SetMethodCallHandler(nullptr);\n"
+               "" sysapi_fixed "${sysapi_code}")
+if(NOT sysapi_fixed STREQUAL sysapi_code)
+  set(sysapi_copy "${CMAKE_CURRENT_BINARY_DIR}/lw_sysapi_plugin_c_api.cpp")
+  file(WRITE "${sysapi_copy}" "${sysapi_fixed}")
+  get_target_property(sysapi_sources lw_sysapi_plugin SOURCES)
+  list(TRANSFORM sysapi_sources REPLACE "^lw_sysapi_plugin_c_api[.]cpp$" "${sysapi_copy}")
+  set_property(TARGET lw_sysapi_plugin PROPERTY SOURCES "${sysapi_sources}")
+  target_include_directories(lw_sysapi_plugin PRIVATE "${sysapi_dir}")
+endif()
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can

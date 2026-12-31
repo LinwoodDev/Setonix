@@ -11,18 +11,16 @@ import 'setup.dart' as general_setup;
 Future<void> setup(SettingsCubit settingsCubit) async {
   setupFullScreen();
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-    await windowManager.ensureInitialized();
-
-    final windowOptions = WindowOptions(
-      minimumSize: const Size(420, 300),
-      titleBarStyle: settingsCubit.state.nativeTitleBar
-          ? TitleBarStyle.normal
-          : TitleBarStyle.hidden,
-      title: applicationName,
-    );
-    windowManager.waitUntilReadyToShow(windowOptions, () async {
-      await windowManager.show();
-      await windowManager.focus();
+    final window = WindowManager.instance.getCurrent();
+    window?.minimumSize = const Size(420, 300).toNative();
+    window?.title = applicationName;
+    window?.dispose();
+    await settingsCubit.setNativeTitleBar();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final window = WindowManager.instance.getCurrent();
+      window?.show();
+      window?.focus();
+      window?.dispose();
     });
     await general_setup.setup(settingsCubit);
   }

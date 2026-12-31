@@ -72,9 +72,9 @@ class _SetonixBuild extends FlutterBuild {
     final version = sdk == null ? null : File('$sdk/VERSION');
     if (version == null ||
         !version.existsSync() ||
-        version.readAsLinesSync().first != '34.0') {
+        version.readAsLinesSync().first.split('+').first != '35.0') {
       throw StateError(
-        'Set WASI_SDK_PATH to WASI SDK 34.0 before preparing/building web.',
+        'Set WASI_SDK_PATH to WASI SDK 35.0 before preparing/building web.',
       );
     }
     final bindings = await command(
@@ -83,9 +83,9 @@ class _SetonixBuild extends FlutterBuild {
       env,
       capture: true,
     );
-    if (bindings.trim() != 'wasm-bindgen 0.2.130') {
+    if (bindings.trim() != 'wasm-bindgen 0.2.131') {
       throw StateError(
-        'Install wasm-bindgen-cli 0.2.130, matching Cargo.lock.',
+        'Install wasm-bindgen-cli 0.2.131, matching Cargo.lock.',
       );
     }
   }

@@ -25,7 +25,7 @@ dependencies:
     sdk: flutter
   flutter_web_plugins:
     sdk: flutter
-  intl: any
+  intl: ^0.20.3
   flutter_localized_locales: ^2.0.5
   # UI
   phosphor_flutter:
@@ -35,12 +35,12 @@ dependencies:
   material_leap:
     git:
       url: https://github.com/LinwoodDev/dart_pkgs.git
-      ref: 2e9c8aa4daa710563ecec37dcedf4ec4d7a76ecc
+      ref: bc8e4ada55e2c75ba4983b60a706206e480b8669
       path: packages/material_leap
   flex_color_scheme: ^9.0.0
-  flutter_svg: ^2.3.2
-  window_manager: ^0.5.2
-  go_router: ^18.1.2
+  flutter_svg: ^2.6.0
+  window_manager: ^0.7.2
+  go_router: ^18.2.1
   # Database
   shared_preferences: ^2.5.6
   # Generation
@@ -50,13 +50,13 @@ dependencies:
       ref: 2963366e1c22df033e9674e801a0ca0a18ec6cfd
       path: barcode
   # Internal
-  flutter_bloc: ^9.1.1
+  flutter_bloc: ^9.1.4
   rxdart: ^0.28.0
   collection: ^1.19.1
   flame_bloc: ^1.12.24
   flame: ^1.38.2
   # Networking
-  http: ^1.6.0
+  http: ^1.7.0
   web_socket_channel: ^3.0.3
   networker:
     git:
@@ -71,20 +71,20 @@ dependencies:
   swamp_api:
     git:
       url: https://github.com/LinwoodDev/Swamp.git
-      ref: c511a9a98e203b5aff0a34bfea14caf0846cc5f4
+      ref: f0b6def5238cc742636e0247151ff1ee3fe067f8
       path: api
   # System Information
   dynamic_color: ^2.1.0
   device_info_plus: ^13.3.0
   package_info_plus: ^10.2.2
-  path_provider: ^2.1.6
+  path_provider: ^2.1.7
   url_launcher: ^6.3.3
   flutter_secure_storage: ^11.2.0
-  file_picker: ^13.3.2
+  file_picker: ^13.6.3
   lw_file_system:
     git:
       url: https://github.com/LinwoodDev/dart_pkgs.git
-      ref: ee0581bd0cb8a23a6ce27418e4beb49bf47c226a
+      ref: 41b944d78f9fa7db4a49b67dddbe4d13b8aeb6dc
       path: packages/lw_file_system
   lw_sysapi:
     git:
@@ -94,25 +94,25 @@ dependencies:
   setonix_api:
     path: ../api
   # Serialization
-  dart_mappable: ^4.10.0
-  archive: ^4.7.1
+  dart_mappable: ^4.11.0
+  archive: ^4.8.3
   markdown_widget: ^2.3.2+8
-  markdown: ^7.3.1
-  bloc_concurrency: ^0.3.0
+  markdown: ^7.4.0
+  bloc_concurrency: ^0.3.2
   hooks: ^2.2.0
-  idb_shim: ^2.11.2
+  idb_shim: ^2.11.8
   setonix_plugin:
     path: ../plugin
   cryptography_plus: ^3.0.0
   cryptography_flutter_plus: ^3.2.0
   network_info_plus: ^8.2.2
-  material_ui: ^1.9.0
+  material_ui: ^1.14.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
   build_runner: ^2.17.2
   flutter_lints: ^6.0.0
-  dart_mappable_builder: ^4.10.0
+  dart_mappable_builder: ^4.11.0
   msix: ^3.18.0
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

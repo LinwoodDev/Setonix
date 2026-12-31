@@ -149,7 +149,8 @@ void main() {
         uri.toString(),
         headers: {'X-Forwarded-For': '203.0.113.99, $clientIp'},
       );
-      socket.listen((_) {});
+      // The WebSocket handshake can finish before the server registers the player.
+      await socket.asBroadcastStream().first;
     }
     expect(server.players, hasLength(3));
     expect(server.players.values.map((info) => info.address.host), [

@@ -3,11 +3,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 output="${1:-../../app/web/pkg}"
 wasm_bindgen="${WASM_BINDGEN:-wasm-bindgen}"
-[[ "$("$wasm_bindgen" --version)" == 'wasm-bindgen 0.2.130' ]] || { echo 'wasm-bindgen-cli 0.2.130 is required (matching Cargo.lock).' >&2; exit 1; }
-: "${WASI_SDK_PATH:?Set WASI_SDK_PATH to WASI SDK 34.0}"
-[[ "$(head -n 1 "$WASI_SDK_PATH/VERSION")" == 34.0 ]] || { echo 'WASI SDK 34.0 is required.' >&2; exit 1; }
+[[ "$("$wasm_bindgen" --version)" == 'wasm-bindgen 0.2.131' ]] || { echo 'wasm-bindgen-cli 0.2.131 is required (matching Cargo.lock).' >&2; exit 1; }
+: "${WASI_SDK_PATH:?Set WASI_SDK_PATH to WASI SDK 35.0}"
+# The official Linux SDK reports 35.0+m.
+wasi_version="$(head -n 1 "$WASI_SDK_PATH/VERSION")"
+[[ "${wasi_version%%+*}" == 35.0 ]] || { echo 'WASI SDK 35.0 is required.' >&2; exit 1; }
 sysroot="$WASI_SDK_PATH/share/wasi-sysroot/lib/wasm32-wasip1"
-[[ -d "$sysroot/eh" ]] || { echo 'WASI SDK with exception support is required (34.0).' >&2; exit 1; }
+[[ -d "$sysroot/eh" ]] || { echo 'WASI SDK with exception support is required (35.0).' >&2; exit 1; }
 
 # Rust uses the bare Wasm target; Luau's C++ code uses WASI libc and exceptions.
 # Keep these in step with mlua's tests/wasm/setup.sh.

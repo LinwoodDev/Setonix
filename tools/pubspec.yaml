@@ -3,19 +3,19 @@ environment:
   sdk: ">=3.13.0 <4.0.0"
 dependencies:
   crypto: ^3.0.8
-  archive: ^4.6.0
+  archive: ^4.8.3
   args: ^2.7.0
   lints: ^6.1.0
   shelf: ^1.4.3
   shelf_proxy: ^1.0.5
-  shelf_static: ^1.2.0
+  shelf_static: ^1.2.1
   shelf_web_socket: ^3.0.0
   web_socket_channel: ^3.0.3
   yaml: ^3.1.4
   generate_leap:
     git:
       url: https://github.com/LinwoodDev/dart_pkgs
-      ref: d7e3392018e20fbc19927af0e0cd015bc04a08b2
+      ref: 41b944d78f9fa7db4a49b67dddbe4d13b8aeb6dc
       path: packages/generate_leap
 dev_dependencies:
   intl: ^0.20.3

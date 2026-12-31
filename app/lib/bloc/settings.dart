@@ -1,5 +1,6 @@
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_leap/material_leap.dart';
@@ -224,18 +225,25 @@ class SettingsCubit extends Cubit<SetonixSettings>
     return save();
   }
 
-  void setNativeTitleBar([bool? value]) {
+  Future<void> setNativeTitleBar([bool? value]) async {
     if (kIsWeb || !isWindow) return;
-    windowManager.setTitleBarStyle(
-      (value ?? state.nativeTitleBar)
-          ? TitleBarStyle.normal
-          : TitleBarStyle.hidden,
-      windowButtonVisibility: state.nativeTitleBar,
-    );
+    final native = value ?? state.nativeTitleBar;
+    if (defaultTargetPlatform == TargetPlatform.linux) {
+      // Let GTK handle decorations without adding a margin around the board.
+      const channel = MethodChannel('linwood.dev/setonix/window');
+      await channel.invokeMethod<void>('setNativeTitleBar', native);
+      return;
+    }
+    final window = WindowManager.instance.getCurrent();
+    window?.titleBarStyle = native
+        ? TitleBarStyle.normal
+        : TitleBarStyle.hidden;
+    window?.isWindowControlButtonsVisible = native;
+    window?.dispose();
   }
 
-  Future<void> changeNativeTitleBar(bool value, [bool modify = true]) {
-    if (modify) setNativeTitleBar(value);
+  Future<void> changeNativeTitleBar(bool value, [bool modify = true]) async {
+    if (modify) await setNativeTitleBar(value);
     emit(state.copyWith(nativeTitleBar: value));
     return save();
   }

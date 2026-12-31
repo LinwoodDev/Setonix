@@ -111,8 +111,12 @@ void main() {
       );
       await sockets.single.close(WebSocketStatus.goingAway);
       await disconnected;
+      final reinitialized = cubit.events.firstWhere(
+        (e) => e is WorldInitialized,
+      );
       await cubit.reconnect();
       expect(cubit.state, isA<MultiplayerConnectedState>());
+      await reinitialized;
       expect(
         (cubit.state as MultiplayerConnectedState).networker,
         isNot(same(first)),

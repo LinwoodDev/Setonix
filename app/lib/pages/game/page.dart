@@ -35,6 +35,8 @@ class GamePage extends StatefulWidget {
   final String? address;
   final bool secure;
   final SetonixData? data;
+  @visibleForTesting
+  final Window? Function()? getWindow;
 
   const GamePage({
     super.key,
@@ -42,6 +44,7 @@ class GamePage extends StatefulWidget {
     this.data,
     this.address,
     this.secure = true,
+    this.getWindow,
   });
 
   @override
@@ -50,9 +53,10 @@ class GamePage extends StatefulWidget {
 
 typedef Blocs = (MultiplayerCubit, WorldBloc);
 
-class _GamePageState extends State<GamePage>
-    with WidgetsBindingObserver, WindowListener {
+class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   static final _windowCloseListeners = <_GamePageState>{};
+  Window? _window;
+  ListenerId? _windowListener;
 
   Future<Blocs?>? _bloc;
   Future<Blocs>? _initializingBlocs;
@@ -110,9 +114,11 @@ class _GamePageState extends State<GamePage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (_canInterceptWindowClose) {
-      _windowCloseListeners.add(this);
-      windowManager.addListener(this);
-      unawaited(windowManager.setPreventClose(true));
+      _window = widget.getWindow?.call() ?? WindowManager.instance.getCurrent();
+      if (_window != null) {
+        _windowCloseListeners.add(this);
+        _windowListener = _window!.addListener(_onWindowEvent);
+      }
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _leaving) return;
@@ -240,18 +246,25 @@ class _GamePageState extends State<GamePage>
     }
   }
 
-  @override
-  Future<void> onWindowClose() async {
-    if (_windowCloseListeners.lastOrNull != this || _windowCloseRequested) {
+  Future<void> _onWindowEvent(WindowEvent event) async {
+    if (event is! WindowCloseRequestedEvent ||
+        _windowCloseListeners.lastOrNull != this) {
       return;
     }
+    if (_windowCloseRequested) {
+      event.request.cancel();
+      return;
+    }
+    // The native close request waits for this callback to finish saving.
     _windowCloseRequested = true;
-    if (!await _prepareExit()) {
+    try {
+      if (!await _prepareExit()) event.request.cancel();
+    } catch (_) {
+      event.request.cancel();
+      rethrow;
+    } finally {
       _windowCloseRequested = false;
-      return;
     }
-    await windowManager.setPreventClose(false);
-    await windowManager.close();
   }
 
   Future<Blocs> _initBloc([SetonixData? data]) async {
@@ -324,12 +337,10 @@ class _GamePageState extends State<GamePage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    if (_canInterceptWindowClose) {
-      windowManager.removeListener(this);
+    if (_windowListener case final listener?) {
       _windowCloseListeners.remove(this);
-      if (_windowCloseListeners.isEmpty) {
-        unawaited(windowManager.setPreventClose(false));
-      }
+      _window?.removeListener(listener);
+      _window?.dispose();
     }
     super.dispose();
     _focusNode.dispose();

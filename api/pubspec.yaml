@@ -9,8 +9,8 @@ environment:
 
 # Add regular dependencies here.
 dependencies:
-  dart_mappable: ^4.10.0
-  archive: ^4.6.0
+  dart_mappable: ^4.11.0
+  archive: ^4.8.3
   lw_file_system_api:
     git:
       url: https://github.com/LinwoodDev/dart_pkgs.git
@@ -25,7 +25,7 @@ dependencies:
     git:
       url: https://github.com/LinwoodDev/dart_pkgs.git
       path: packages/dart_leap
-      ref: cbdc0d80a84094f6e93c24e162bb061d7bc040b2
+      ref: 43c2daad300baa59d6da2fbbfc41094fe4be674a
   crypto: ^3.0.8
   collection: ^1.19.1
   convert: ^3.1.2
@@ -34,6 +34,6 @@ dependencies:
 
 dev_dependencies:
   lints: ^6.1.0
-  test: ^1.33.0
-  dart_mappable_builder: ^4.10.0
+  test: ^1.34.0
+  dart_mappable_builder: ^4.11.0
   build_runner: ^2.17.2
