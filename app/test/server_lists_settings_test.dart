@@ -1,9 +1,10 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_leap/material_leap.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:setonix/bloc/settings.dart';
-import 'package:setonix/pages/settings/servers.dart';
+import 'package:setonix/pages/settings/home.dart';
 import 'package:setonix/src/generated/i18n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -12,28 +13,33 @@ void main() {
   late SharedPreferences prefs;
 
   setUp(() async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'nativeTitleBar': true});
     prefs = await SharedPreferences.getInstance();
     settings = SettingsCubit(prefs);
   });
   tearDown(() => settings.close());
 
   Future<void> openAddDialog(WidgetTester tester) async {
+    final router = GoRouter(
+      initialLocation: '/settings/servers',
+      routes: [settingsRoute],
+    );
+    addTearDown(router.dispose);
     await tester.pumpWidget(
       BlocProvider.value(
         value: settings,
-        child: MaterialApp(
+        child: MaterialApp.router(
+          routerConfig: router,
           localizationsDelegates: const [
             ...AppLocalizations.localizationsDelegates,
             LeapLocalizations.delegate,
           ],
           supportedLocales: AppLocalizations.supportedLocales,
-          home: const ServersSettingsPage(inView: true),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.text('Add server list'));
     await tester.pumpAndSettle();
   }
 
@@ -42,7 +48,7 @@ void main() {
   ) async {
     await openAddDialog(tester);
     expect(find.text('Server lists'), findsOneWidget);
-    expect(find.text('Add server list'), findsOneWidget);
+    expect(find.text('Add server list'), findsNWidgets(2));
     expect(find.text('Enter a name'), findsNothing);
     expect(find.text('https://example.com/servers.json'), findsOneWidget);
     await tester.enterText(

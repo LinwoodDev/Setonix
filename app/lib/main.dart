@@ -5,12 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import 'package:setonix/pages/home/accounts.dart';
-import 'package:setonix/pages/settings/data.dart';
-import 'package:setonix/pages/settings/general.dart';
-import 'package:setonix/pages/settings/input.dart';
-import 'package:setonix/pages/settings/personalization.dart';
-import 'package:setonix/pages/settings/servers.dart';
 import 'package:setonix/src/generated/i18n/app_localizations.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:material_leap/material_leap.dart';
@@ -22,7 +16,6 @@ import 'package:setonix/services/network.dart';
 import 'package:setonix/theme.dart';
 import 'package:setonix_plugin/setonix_plugin.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter_localized_locales/flutter_localized_locales.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'bloc/settings.dart';
@@ -75,13 +68,6 @@ Future<void> main(List<String> args) async {
   );
 }
 
-const kUnsupportedLanguages = [];
-
-List<Locale> getLocales() =>
-    List<Locale>.from(AppLocalizations.supportedLocales)
-        .where((l) => !kUnsupportedLanguages.contains(l.toString()))
-        .toList();
-
 class SetonixApp extends StatelessWidget {
   SetonixApp({super.key});
 
@@ -124,7 +110,6 @@ class SetonixApp extends StatelessWidget {
         localizationsDelegates: const [
           ...AppLocalizations.localizationsDelegates,
           LeapLocalizations.delegate,
-          LocaleNamesLocalizationsDelegate(),
         ],
         builder: (context, child) {
           if (!kIsWeb && isWindow && !state.nativeTitleBar) {
@@ -180,41 +165,15 @@ class SetonixApp extends StatelessWidget {
         path: '/connect',
         builder: (context, state) => GamePage(
           key: ValueKey(state.uri),
-          address: state.uri.queryParameters['address'] ?? '',
+          address:
+              state.uri.queryParameters['address'] ??
+              state.uri.queryParameters['url'] ??
+              '',
           secure:
               bool.tryParse(state.uri.queryParameters['secure'] ?? '') ?? true,
         ),
       ),
-      GoRoute(
-        path: '/settings',
-        builder: (context, state) => const SettingsPage(),
-        routes: [
-          GoRoute(
-            path: 'general',
-            builder: (context, state) => const GeneralSettingsPage(),
-          ),
-          GoRoute(
-            path: 'data',
-            builder: (context, state) => const DataSettingsPage(),
-          ),
-          GoRoute(
-            path: 'personalization',
-            builder: (context, state) => const PersonalizationSettingsPage(),
-          ),
-          GoRoute(
-            path: 'inputs',
-            builder: (context, state) => const InputsSettingsPage(),
-          ),
-          GoRoute(
-            path: 'accounts',
-            builder: (context, state) => const AccountsDialog(),
-          ),
-          GoRoute(
-            path: 'servers',
-            builder: (context, state) => const ServersSettingsPage(),
-          ),
-        ],
-      ),
+      settingsRoute,
     ],
   );
 }

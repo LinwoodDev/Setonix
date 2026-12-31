@@ -3,7 +3,7 @@ title: Settings
 description: Adjust appearance, inputs, storage, updates, and server directory sources.
 ---
 
-Open **Settings** on the home screen or from the game menu. Settings apply to your app installation; they do not change the shared world's rules.
+Open **Settings** on the home screen or from the game menu. Search for a setting by name or browse the categories. Select a search result to open the matching control. Settings apply to your app installation and leave the shared world's rules unchanged.
 
 ## General
 
@@ -15,7 +15,7 @@ View the current version, check for **Stable** or **Nightly** updates, reopen th
 | --- | --- |
 | Theme | Follow the system, or choose light or dark mode |
 | Design | Choose an available app color design |
-| Locale | Follow the system language or choose a supported language |
+| Locale | Language selection is currently unavailable |
 | Density | Choose desktop, compact, standard, or comfortable spacing |
 | High contrast | Increase contrast in the interface |
 | Native window title bar | Use the platform title bar where available |
@@ -35,4 +35,4 @@ These filesystem controls are unavailable on the web. Browser games use local st
 
 ## Server lists
 
-Enable or disable **Load default server list** and add, remove, or reset custom sources. These sources populate the multiplayer browser. Loading a list contacts its provider; adding a server manually is available independently.
+Choose **Add server list** to enter a directory URL. **Load default server list** lets you merge the defaults with your sources or reset the list. Loading a directory contacts its provider. You can also add individual servers manually.

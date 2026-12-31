@@ -14,18 +14,26 @@ Multiplayer shares a world between clients. Use compatible Setonix versions on t
 
 An address can identify a WebSocket server or a Swamp room. For direct connections, the usual port is `28006`. Use **Secure**/`wss://` for a public server with TLS. Browsers may block plaintext connections from an HTTPS page.
 
+For Swamp, open the host's invitation or paste the entire link into **Address**. Setonix tries to join as a guest first. If the relay requires a token, check the server address in the prompt before entering it. The game host may separately ask you to choose a Setonix account.
+
 The public directory is also available at [servers.setonix.world](https://servers.setonix.world). Configure directory sources under **Settings → Server lists**. Loading the default list is optional; manually added servers do not require it.
 
 ## Host from the app
 
-Open a local game, then open its **Multiplayer** controls and choose **Start**. Native apps offer:
+Open a local game and choose **Players → Multiplayer**. Select a transport and choose **Start**.
 
 | Transport | Setup |
 | --- | --- |
-| Web Socket | Choose a port. Friends on the same network connect to your machine's address. Remote access also needs suitable firewall and router configuration. |
-| Swamp | Enter the Swamp service address, start the room, and share the generated session URL. |
+| Web Socket | In a native app, choose a port. Friends on the same network connect to your machine's address. Remote access also needs suitable firewall and router configuration. |
+| Swamp | In a browser or native app, enter the Swamp server address without a room. If the server restricts room creation, enter a token with hosting permission. |
 
-Copy the connection URL from the multiplayer panel. The host must keep the app and world open. Use **Stop** to end the hosted session. The browser app can join games, but starting an app-hosted session is disabled there. For an independent host, use the [dedicated server](/docs/v1/server/).
+Copy the connection URL from the multiplayer panel. The host must keep the app and world open. Use **Stop** to end the hosted session. For an independent host, use the [dedicated server](/docs/v1/server/).
+
+### Swamp access tokens
+
+Use **Remember token for this server** to save a token in secure storage after a successful connection. Setonix keeps separate tokens for hosting and joining. Clear the checkbox the next time you connect with that token to forget it. The invitation includes the room key, so share it only with players you trust. It does not contain your access token.
+
+To let guests join while restricting room creation, configure a Swamp authentication source with `SWAMP_AUTH_REQUIRE_CONNECTION=false` and `SWAMP_AUTH_REQUIRE_CREATE=true`. See the [Swamp authentication settings](https://swamp.linwood.dev/docs/v1/setup/#authentication).
 
 ## Required packs
 

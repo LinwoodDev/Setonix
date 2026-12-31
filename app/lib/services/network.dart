@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:setonix/api/open.dart';
+import 'package:swamp_api/swamp_api.dart';
 import 'package:setonix/bloc/settings.dart';
 import 'package:setonix_api/setonix_api.dart';
 import 'package:rxdart/rxdart.dart';
@@ -158,6 +160,7 @@ class NetworkService {
   }
 
   Future<GameProperty?> fetchInfo(Uri address) async {
+    if (isSwampAddress(address)) return null;
     try {
       return await fetchRequiredInfo(address);
     } catch (_) {
@@ -247,7 +250,7 @@ class NetworkService {
         switch (server) {
           LanGameServer() => Future.value(property),
           ListGameServer() => cached[server] = fetchInfo(
-            server.buildAddress(webSockets: false),
+            gameServerAddress(server.address, server.secure, webSockets: false),
           ).onError((_, _) => null),
         };
   }

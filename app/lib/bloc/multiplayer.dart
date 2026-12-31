@@ -95,14 +95,27 @@ final class MultiplayerConnectedState extends MultiplayerState
 
   bool get hasSecureAuthenticationTransport => serverIdentity != null;
 
-  @override
-  bool get isClient => networker is NetworkerClient;
-  @override
-  bool get isServer => networker is NetworkerServer;
+  // Swamp uses the same connection type for both roles. Only a client
+  // supplies a room ID when setting up the connection.
+  NetworkerServerMixin? get server => switch (networker) {
+    SwampConnection connection when connection.roomId == null => connection,
+    NetworkerServer connection => connection,
+    _ => null,
+  };
 
-  Stream<Set<int>>? get clientChange => networker is NetworkerServer
-      ? (networker as NetworkerServer).clientChange
-      : null;
+  @override
+  bool get isClient => !isServer;
+  @override
+  bool get isServer => server != null;
+
+  Set<Channel> get clients {
+    final channels = server?.clientConnections ?? <Channel>{};
+    if (challengeManager == null) return channels;
+    return channels.where((id) => userManager.getUser(id) != null).toSet();
+  }
+
+  Stream<Set<Channel>>? get clientChange =>
+      server?.clientChange.map((_) => clients);
 
   Future<Uri> getShareAddress() async {
     if (networker is SwampConnection) {
@@ -123,7 +136,8 @@ final class MultiplayerConnectedState extends MultiplayerState
 class MultiplayerCubit extends Cubit<MultiplayerState> {
   final NetworkService networkService;
   final Duration connectionTimeout;
-  NetworkerBase? _clientConnection;
+  final Future<void> Function(MultiplayerCubit, Uri)? onSwampGuestRejected;
+  NetworkerBase? _connection;
   final _subscriptions = <StreamSubscription<dynamic>>[];
   (Uri, ConnectionTechnology)? _lastConnection;
   int _connectionAttempt = 0;
@@ -157,6 +171,7 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
   MultiplayerCubit(
     this.networkService, {
     this.connectionTimeout = kTimeoutDelay,
+    this.onSwampGuestRejected,
   }) : super(MultiplayerDisabledState());
 
   bool get isConnected => state.isConnected;
@@ -166,9 +181,7 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
   Set<Channel> get clients {
     final state = this.state;
     if (state is! MultiplayerConnectedState) return {};
-    final networker = state.networker;
-    if (networker is! NetworkerServer) return {};
-    return networker.clientConnections;
+    return state.clients;
   }
 
   Future<MultiplayerConnectedState> _addNetworker(
@@ -188,23 +201,40 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
       serverIdentity: serverIdentity,
     );
     final stringPlugin = StringNetworkerPlugin();
-    base.connect(
+    final server = connectedState.server;
+    final NetworkerPipe<Uint8List, dynamic> messages = base is SwampConnection
+        ? base.messagePipe
+        : base;
+    messages.connect(
       FilteredNetworkerPipe<Uint8List>(
-        filterDecoded: (data, _) => data.length <= kMaxNetworkEventBytes,
+        filterDecoded: (data, channel) =>
+            data.length <= kMaxNetworkEventBytes &&
+            (base is! SwampConnection ||
+                (server == null
+                    ? channel == kAuthorityChannel
+                    : channel > kAuthorityChannel)),
       )..connect(stringPlugin..connect(transformer)),
     );
     transformer.connect(pipe);
-    if (base is NetworkerClient) {
+    if (server == null) {
       _subscriptions.add(transformer.read.listen(_onServerEvent));
-    } else if (base is NetworkerServer) {
+    } else {
+      if (authenticatePeers) {
+        await connectedState.userManager.addUser(kAuthorityChannel);
+        if (!identical(_connection, base)) {
+          throw StateError('Swamp hosting was cancelled.');
+        }
+      }
       _subscriptions.addAll([
-        base.clientConnect.listen((event) => _onJoin(event, connectedState)),
-        base.clientDisconnect.listen((event) => _onLeft(event, connectedState)),
+        server.clientConnect.listen((event) => _onJoin(event, connectedState)),
+        server.clientDisconnect.listen(
+          (event) => _onLeft(event, connectedState),
+        ),
         connectedState.userManager.changes.listen((_) {
           // A connected socket may still be waiting for authentication.
           final players = [
             const PlayerInfo(id: kAuthorityChannel),
-            for (final id in base.clientConnections)
+            for (final id in server.clientConnections)
               if (connectedState.userManager.getUser(id) case final user?)
                 PlayerInfo(id: id, name: user.name),
           ];
@@ -245,14 +275,14 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
   Future<void> disconnect([bool emit = true]) async {
     _connectionAttempt++;
     final state = this.state;
-    await _closeClientConnection();
+    await _closeConnection();
     for (final timer in _authenticationTimers.values) {
       timer.cancel();
     }
     _authenticationTimers.clear();
     _authenticationRateLimiter.clear();
-    if (state is MultiplayerConnectedState && state.isServer) {
-      await state.networker.close();
+    if (state is MultiplayerConnectedState &&
+        state.networker is NetworkerSocketServer) {
       networkService.cancelServerInfo();
     }
     if (emit && !isClosed) {
@@ -272,23 +302,13 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
     _fatalError = null;
   }
 
-  Future<void> _closeClientConnection() async {
-    final connection = _clientConnection;
-    _clientConnection = null;
+  Future<void> _closeConnection() async {
+    final connection = _connection;
+    _connection = null;
     final cancellations = _subscriptions.map((s) => s.cancel()).toList();
     _subscriptions.clear();
     await Future.wait(cancellations);
     await connection?.close();
-  }
-
-  Cipher _buildCipher() => AesGcm.with256bits();
-
-  Future<SwampConnection> _createSwamp(Uri uri) {
-    if (uri.scheme.isEmpty) {
-      uri = uri.replace(scheme: 'wss');
-    }
-    final cipher = _buildCipher();
-    return SwampConnection.buildSecure(uri, cipher);
   }
 
   Future<void> connect(Uri uri, [ConnectionTechnology? technology]) =>
@@ -297,16 +317,21 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
         ConnectionTechnology.swamp => connectSwamp(uri),
       };
 
-  Future<void> connectSwamp(Uri address) =>
-      _connectClient(address, ConnectionTechnology.swamp);
+  Future<void> connectSwamp(Uri address, {String? accessToken}) =>
+      _connectClient(
+        address,
+        ConnectionTechnology.swamp,
+        accessToken: accessToken,
+      );
 
   Future<void> connectSocket(Uri address) =>
       _connectClient(address, ConnectionTechnology.webSocket);
 
   Future<void> _connectClient(
     Uri address,
-    ConnectionTechnology technology,
-  ) async {
+    ConnectionTechnology technology, {
+    String? accessToken,
+  }) async {
     final attempt = ++_connectionAttempt;
     _lastConnection = (address, technology);
     bool isCurrent() => !isClosed && attempt == _connectionAttempt;
@@ -315,7 +340,7 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
     try {
       emit(MultiplayerConnectingState());
       _fatalError = null;
-      await _closeClientConnection();
+      await _closeConnection();
       if (!isCurrent()) return;
       String? serverIdentity;
       if (technology == ConnectionTechnology.webSocket) {
@@ -330,7 +355,12 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
         connection = NetworkerSocketClient(versionedAddress);
         serverIdentity = trustedAuthenticationOrigin(versionedAddress);
       } else {
-        final swamp = await _createSwamp(address);
+        final swamp = await SwampConnection.buildSecure(
+          address,
+          AesGcm.with256bits(),
+          role: SwampRole.join,
+          accessToken: accessToken,
+        );
         connection = swamp;
         serverIdentity = await _swampAuthenticationOrigin(swamp);
       }
@@ -339,14 +369,18 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
         return;
       }
       final client = connection;
-      _clientConnection = client;
+      _connection = client;
       connectedState = await _addNetworker(
         client,
         serverIdentity: serverIdentity,
       );
       if (!isCurrent()) return;
       void onDisconnected([Object? error]) {
-        if (!isCurrent() || !identical(_clientConnection, client)) return;
+        if (!isCurrent() || !identical(_connection, client)) return;
+        // The Swamp handshake distinguishes guest rejection from a disconnect.
+        if (client is SwampConnection && state is MultiplayerConnectingState) {
+          return;
+        }
         final closeReason = client is NetworkerSocketClient
             ? client.closeReason
             : null;
@@ -370,30 +404,66 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
           onError: (Object error) => onDisconnected(error),
         ),
       );
-      await Future<void>.sync(client.init).timeout(connectionTimeout);
-      if (isCurrent() && state is MultiplayerConnectingState && client.isOpen) {
-        emit(connectedState);
-      }
+      final ready = client is SwampConnection
+          ? client.initRoom()
+          : Future<void>.sync(client.init);
+      await ready.timeout(connectionTimeout);
+      if (!isCurrent() || state is! MultiplayerConnectingState) return;
+      if (!client.isOpen) throw StateError('The connection was closed.');
+      emit(connectedState);
     } catch (e) {
       if (!isCurrent()) return;
+      await _closeConnection();
+      if (!isCurrent()) return;
+      if (e is SwampAuthenticationException && accessToken == null) {
+        // Keep the loading screen while the user decides whether to retry.
+        // A retry or cancellation starts a new attempt or closes this cubit.
+        await onSwampGuestRejected?.call(this, address);
+        if (!isCurrent()) return;
+      }
       emit(MultiplayerDisconnectedState(oldState: connectedState, error: e));
-      await _closeClientConnection();
     }
   }
 
-  Future<void> createSwamp(Uri uri) async {
+  Future<void> createSwamp(Uri uri, {String? accessToken}) async {
+    final attempt = ++_connectionAttempt;
+    await _closeConnection();
+    final server = await SwampConnection.buildSecure(
+      uri,
+      AesGcm.with256bits(),
+      role: SwampRole.host,
+      accessToken: accessToken,
+    );
     try {
-      final server = await _createSwamp(uri);
       final serverIdentity = await _swampAuthenticationOrigin(server);
-      final state = await _addNetworker(
+      if (isClosed || attempt != _connectionAttempt) {
+        throw StateError('Swamp hosting was cancelled.');
+      }
+      _connection = server;
+      await server.initRoom().timeout(connectionTimeout);
+      if (isClosed || attempt != _connectionAttempt) {
+        throw StateError('Swamp hosting was cancelled.');
+      }
+      final connected = await _addNetworker(
         server,
         authenticatePeers: true,
         serverIdentity: serverIdentity,
       );
-      await server.init();
-      emit(state);
-    } catch (e) {
-      emit(MultiplayerDisconnectedState(error: e));
+      if (server.isClosed) throw StateError('The Swamp connection was closed.');
+      _subscriptions.add(
+        server.onClosed.listen(
+          (_) => disconnect(),
+          onError: (Object _) => disconnect(),
+        ),
+      );
+      emit(connected);
+    } catch (_) {
+      if (identical(_connection, server)) {
+        await _closeConnection();
+      } else {
+        await server.close();
+      }
+      rethrow;
     }
   }
 
@@ -419,6 +489,7 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
           },
         ),
       );
+      _connection = server;
       final state = await _addNetworker(server);
       await server.init();
       networkService.sendServerInfo(
@@ -444,15 +515,32 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
     if (state.isServer) {
       _onClientEvent(event, kAuthorityChannel);
     } else {
-      state.pipe.sendMessage(event);
+      state.pipe.sendMessage(
+        event,
+        state.networker is SwampConnection ? kAuthorityChannel : kAnyChannel,
+      );
     }
   }
 
   void sendServer(ServerWorldEvent event, [Channel channel = kAnyChannel]) {
     final state = this.state;
-    if (state is MultiplayerConnectedState) {
-      state.pipe.sendMessage(event, channel);
+    if (state is! MultiplayerConnectedState) return;
+    if (state.server is SwampConnection) {
+      // The relay can admit peers before their Setonix account challenge
+      // completes. Send game data only to players the host has registered.
+      if (channel == kAuthorityChannel) return;
+      if (channel == kAnyChannel) {
+        for (final player in state.clients) {
+          state.pipe.sendMessage(event, player);
+        }
+        return;
+      }
+      if (event is! AuthenticatedRequested &&
+          state.userManager.getUser(channel) == null) {
+        return;
+      }
     }
+    state.pipe.sendMessage(event, channel);
   }
 
   Future<void> reconnect() async {
@@ -490,10 +578,7 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
         return;
       }
       challengeManager.removeChallenge(event.$1);
-      final networker = connectedState.networker;
-      if (networker is NetworkerServer) {
-        networker.closeConnection(event.$1);
-      }
+      kick(event.$1);
     });
   }
 
@@ -503,19 +588,24 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
 
   bool allowAuthenticationAttempt(Channel channel) {
     final current = state;
-    final networker = current is MultiplayerConnectedState
-        ? current.networker
-        : null;
-    if (networker is! NetworkerServer) return false;
-    final source = networker.getConnectionInfo(channel)?.address.host;
-    return source != null && _authenticationRateLimiter.allow(source);
+    if (current is! MultiplayerConnectedState) return false;
+    final info = current.server?.getConnectionInfo(channel);
+    if (info == null) return false;
+    // Swamp only exposes the relay address, shared by every player.
+    final source = info is SwampClientConnectionInfo
+        ? 'swamp/$channel'
+        : info.address.host;
+    return _authenticationRateLimiter.allow(source);
   }
 
   void kick(Channel channel) {
     final current = state;
-    final networker = current is MultiplayerConnectedState
-        ? current.networker
-        : null;
-    if (networker is NetworkerServer) networker.closeConnection(channel);
+    if (current is! MultiplayerConnectedState) return;
+    final server = current.server;
+    if (server is SwampConnection) {
+      server.kickPlayer(channel);
+    } else {
+      server?.closeConnection(channel);
+    }
   }
 }

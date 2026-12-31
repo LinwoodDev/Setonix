@@ -1,137 +1,96 @@
 import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:setonix/src/generated/i18n/app_localizations.dart';
 import 'package:lw_sysapi/lw_sysapi.dart';
-import 'package:material_leap/material_leap.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:settings_leap/settings_leap.dart';
+import 'package:setonix/bloc/settings.dart';
 import 'package:setonix/services/file_system.dart';
-import 'package:setonix/theme.dart';
+import 'package:setonix/src/generated/i18n/app_localizations.dart';
 
-import '../../bloc/settings.dart';
+final dataSettingsPage = SettingsLeapPage<SetonixSettings>(
+  displayName: (context) => AppLocalizations.of(context).data,
+  icon: PhosphorIconsLight.database,
+  sections: {
+    'storage': SettingsLeapSection(
+      settings: [
+        SettingsLeapCustomSetting(
+          id: 'dataDirectory',
+          displayName: (context) => AppLocalizations.of(context).dataDirectory,
+          builder: _buildDataDirectory,
+        ),
+        SettingsLeapActionSetting(
+          id: 'export',
+          displayName: (context) => AppLocalizations.of(context).export,
+          icon: PhosphorIconsLight.export,
+          onTap: _exportWorlds,
+        ),
+      ],
+    ),
+  },
+);
 
-class DataSettingsPage extends StatelessWidget {
-  final bool inView;
-  const DataSettingsPage({super.key, this.inView = false});
+Widget _buildDataDirectory(BuildContext context, SetonixSettings state) {
+  final l10n = AppLocalizations.of(context);
+  final path = state.dataDirectory;
+  return ListTile(
+    leading: const PhosphorIcon(PhosphorIconsLight.folder),
+    title: Text(l10n.dataDirectory),
+    subtitle: Text(path.isEmpty ? l10n.defaultPath : path),
+    trailing: path.isEmpty
+        ? null
+        : IconButton(
+            icon: const PhosphorIcon(PhosphorIconsLight.clockClockwise),
+            tooltip: l10n.defaultPath,
+            onPressed: () => _changeDataDirectory(context, reset: true),
+          ),
+    onTap: () => _changeDataDirectory(context),
+  );
+}
 
-  @override
-  Widget build(BuildContext context) {
-    final settingsCubit = context.read<SettingsCubit>();
-    Future<void> changePath(String newPath) async {
-      final oldPath = settingsCubit.state.dataDirectory;
-      final worldSystem = context.read<SetonixFileSystem>().worldSystem;
-      if (!(await worldSystem.moveAbsolute(oldPath, newPath))) {
-        return;
-      }
-      settingsCubit.changeDataDirectory(newPath);
+Future<void> _changeDataDirectory(
+  BuildContext context, {
+  bool reset = false,
+}) async {
+  final settings = context.read<SettingsCubit>();
+  final worlds = context.read<SetonixFileSystem>().worldSystem;
+  try {
+    // pickDirectory can return an Android content URI. Moving requires a path.
+    // ignore: deprecated_member_use
+    final path = reset ? '' : await FilePicker.getDirectoryPath();
+    if (path == null || !context.mounted) return;
+    if (await worlds.moveAbsolute(settings.state.dataDirectory, path)) {
+      await settings.changeDataDirectory(path);
     }
-
-    return Scaffold(
-      backgroundColor: inView ? Colors.transparent : null,
-      appBar: WindowTitleBar<SettingsCubit, SetonixSettings>(
-        inView: inView,
-        backgroundColor: inView ? Colors.transparent : null,
-        title: Text(AppLocalizations.of(context).data),
-      ),
-      body: BlocBuilder<SettingsCubit, SetonixSettings>(
-        builder: (context, state) {
-          return ListView(
-            children: [
-              if (!kIsWeb)
-                Card(
-                  margin: settingsCardMargin,
-                  child: Padding(
-                    padding: settingsCardPadding,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        ListTile(
-                          leading: const PhosphorIcon(
-                            PhosphorIconsLight.folder,
-                          ),
-                          title: Text(
-                            AppLocalizations.of(context).dataDirectory,
-                          ),
-                          subtitle: state.dataDirectory.isNotEmpty
-                              ? Text(state.dataDirectory)
-                              : Text(AppLocalizations.of(context).defaultPath),
-                          trailing: state.dataDirectory.isNotEmpty
-                              ? IconButton(
-                                  icon: const PhosphorIcon(
-                                    PhosphorIconsLight.clockClockwise,
-                                  ),
-                                  tooltip: AppLocalizations.of(context)
-                                      .defaultPath,
-                                  onPressed: () => changePath(''),
-                                )
-                              : null,
-                          onTap: () async {
-                            try {
-                              // The local file system requires a filesystem
-                              // path. On Android pickDirectory returns a content URI.
-                              // ignore: deprecated_member_use
-                              final path = await FilePicker.getDirectoryPath();
-                              if (path != null) {
-                                changePath(path);
-                              }
-                            } catch (e) {
-                              if (context.mounted) {
-                                showDialog(
-                                  context: context,
-                                  builder: (context) => AlertDialog(
-                                    title: Text(
-                                      AppLocalizations.of(context).error,
-                                    ),
-                                    content: Text(e.toString()),
-                                  ),
-                                );
-                              }
-                            }
-                          },
-                        ),
-                        ListTile(
-                          title: Text(AppLocalizations.of(context).export),
-                          leading: const PhosphorIcon(
-                            PhosphorIconsLight.export,
-                          ),
-                          onTap: () async {
-                            final worldSystem = context
-                                .read<SetonixFileSystem>()
-                                .worldSystem;
-                            final archive = Archive();
-                            final keys = await worldSystem.getKeys();
-                            for (final key in keys) {
-                              final entity = await worldSystem.fileSystem
-                                  .getFile(key);
-                              if (entity == null) continue;
-                              archive.addFile(
-                                ArchiveFile('$key.stnx', entity.length, entity),
-                              );
-                            }
-                            final bytes = ZipEncoder().encodeBytes(archive);
-                            if (context.mounted) {
-                              exportFile(
-                                context: context,
-                                bytes: bytes,
-                                fileExtension: 'zip',
-                                mimeType: 'application/zip',
-                                uniformTypeIdentifier: 'public.zip-archive',
-                                fileName: 'output',
-                                label: AppLocalizations.of(context).export,
-                              );
-                            }
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          );
-        },
+  } catch (error) {
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(AppLocalizations.of(context).error),
+        content: Text(error.toString()),
       ),
     );
   }
+}
+
+Future<void> _exportWorlds(BuildContext context) async {
+  final worlds = context.read<SetonixFileSystem>().worldSystem;
+  final archive = Archive();
+  for (final key in await worlds.getKeys()) {
+    final entity = await worlds.fileSystem.getFile(key);
+    if (entity == null) continue;
+    archive.addFile(ArchiveFile('$key.stnx', entity.length, entity));
+  }
+  if (!context.mounted) return;
+  await exportFile(
+    context: context,
+    bytes: ZipEncoder().encodeBytes(archive),
+    fileExtension: 'zip',
+    mimeType: 'application/zip',
+    uniformTypeIdentifier: 'public.zip-archive',
+    fileName: 'output',
+    label: AppLocalizations.of(context).export,
+  );
 }

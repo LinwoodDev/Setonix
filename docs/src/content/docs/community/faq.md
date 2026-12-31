@@ -15,7 +15,7 @@ Custom games are sandboxes. Chess supplies a board and pieces, with players enfo
 
 Yes. Open the [web app](https://web.setonix.world) or install it through your browser's install action where supported. Luau game modes also run in the browser. Browser saves stay in that profile's local storage, so export important games before clearing site data.
 
-The browser can join multiplayer games; starting a hosted session from the app is available on native platforms. See [multiplayer](/docs/v1/multiplayer/).
+The browser can join multiplayer games and host Swamp rooms. Direct WebSocket hosting requires a native app. See [multiplayer](/docs/v1/multiplayer/).
 
 ## Can I move games and accounts between devices?
 

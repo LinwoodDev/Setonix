@@ -1,10 +1,119 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:setonix/src/generated/i18n/app_localizations.dart';
 import 'package:material_leap/material_leap.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:settings_leap/settings_leap.dart';
+import 'package:setonix/bloc/settings.dart';
+import 'package:setonix/src/generated/i18n/app_localizations.dart';
 
-import '../../bloc/settings.dart';
+final serversSettingsPage = SettingsLeapPage<SetonixSettings>(
+  displayName: (context) => AppLocalizations.of(context).serverLists,
+  icon: PhosphorIconsLight.list,
+  sections: {
+    'manage': SettingsLeapSection(
+      settings: [
+        SettingsLeapActionSetting(
+          id: 'addServerList',
+          displayName: (context) => AppLocalizations.of(context).addServerList,
+          icon: PhosphorIconsLight.plus,
+          onTap: _addServerList,
+        ),
+        SettingsLeapActionSetting(
+          id: 'loadDefaultServerList',
+          displayName: (context) =>
+              AppLocalizations.of(context).loadDefaultServerList,
+          icon: PhosphorIconsLight.clockCounterClockwise,
+          onTap: _loadDefaultServerList,
+        ),
+      ],
+    ),
+    'lists': SettingsLeapSection(
+      builder: (context, state, _) => state.serverList.isEmpty
+          ? Center(
+              child: Text(
+                AppLocalizations.of(context).noServerLists,
+                style: Theme.of(context).textTheme.bodyLarge,
+              ),
+            )
+          : Column(
+              children: [
+                for (final server in state.serverList)
+                  _serverListTile(context, server),
+              ],
+            ),
+    ),
+  },
+);
+
+Widget _serverListTile(BuildContext context, String server) {
+  void deleteServer() =>
+      context.read<SettingsCubit>().removeServerFromList(server);
+
+  return Dismissible(
+    key: Key(server),
+    onDismissed: (_) => deleteServer(),
+    child: ContextRegion(
+      builder: (context, button, controller) =>
+          ListTile(title: Text(server), trailing: button),
+      menuChildren: [
+        MenuItemButton(
+          leadingIcon: const PhosphorIcon(PhosphorIconsLight.trash),
+          onPressed: deleteServer,
+          child: Text(AppLocalizations.of(context).delete),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> _loadDefaultServerList(BuildContext context) async {
+  final settings = context.read<SettingsCubit>();
+  final loc = AppLocalizations.of(context);
+  final reset = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(loc.loadDefaultServerList),
+      content: Text(loc.loadDefaultServerListDescription),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(loc.cancel),
+        ),
+        OutlinedButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(loc.reset),
+        ),
+        ElevatedButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: Text(loc.confirm),
+        ),
+      ],
+    ),
+  );
+  if (reset != null) {
+    await settings.addServersToList(getDefaultServerList(), reset);
+  }
+}
+
+Future<void> _addServerList(BuildContext context) async {
+  final settings = context.read<SettingsCubit>();
+  final loc = AppLocalizations.of(context);
+  final address = await showDialog<String>(
+    context: context,
+    builder: (context) => NameDialog(
+      title: loc.addServerList,
+      hint: 'https://example.com/servers.json',
+      button: loc.add,
+      validator: (_) =>
+          (value) => _parseServerListUrl(value ?? '') == null
+          ? loc.invalidServerListUrl
+          : null,
+    ),
+  );
+  if (address == null) return;
+  final uri = _parseServerListUrl(address);
+  if (uri != null) await settings.addServerToList(uri.toString());
+}
 
 Uri? _parseServerListUrl(String value) {
   var address = value.trim();
@@ -22,128 +131,4 @@ Uri? _parseServerListUrl(String value) {
     return null;
   }
   return uri;
-}
-
-class ServersSettingsPage extends StatelessWidget {
-  final bool inView;
-  const ServersSettingsPage({super.key, this.inView = false});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: inView ? Colors.transparent : null,
-      appBar: WindowTitleBar<SettingsCubit, SetonixSettings>(
-        inView: inView,
-        backgroundColor: inView ? Colors.transparent : null,
-        title: Text(AppLocalizations.of(context).serverLists),
-        actions: [
-          IconButton(
-            icon: const PhosphorIcon(PhosphorIconsLight.clockCounterClockwise),
-            tooltip: AppLocalizations.of(context).loadDefaultServerList,
-            onPressed: () async {
-              final settingsCubit = context.read<SettingsCubit>();
-              showDialog<bool>(
-                context: context,
-                builder: (context) => AlertDialog(
-                  title: Text(
-                    AppLocalizations.of(context).loadDefaultServerList,
-                  ),
-                  content: Text(
-                    AppLocalizations.of(context)
-                        .loadDefaultServerListDescription,
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(context).pop(false),
-                      child: Text(AppLocalizations.of(context).cancel),
-                    ),
-                    OutlinedButton(
-                      onPressed: () {
-                        settingsCubit.addServersToList(
-                          getDefaultServerList(),
-                          true,
-                        );
-                        Navigator.of(context).pop(true);
-                      },
-                      child: Text(AppLocalizations.of(context).reset),
-                    ),
-                    ElevatedButton(
-                      onPressed: () {
-                        settingsCubit.addServersToList(getDefaultServerList());
-                        Navigator.of(context).pop(true);
-                      },
-                      child: Text(AppLocalizations.of(context).confirm),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ],
-      ),
-      body: BlocBuilder<SettingsCubit, SetonixSettings>(
-        buildWhen: (previous, current) =>
-            previous.serverList != current.serverList,
-        builder: (context, state) {
-          final servers = state.serverList;
-          if (servers.isEmpty) {
-            return Center(
-              child: Text(
-                AppLocalizations.of(context).noServerLists,
-                style: Theme.of(context).textTheme.bodyLarge,
-              ),
-            );
-          }
-          return ListView.builder(
-            itemCount: servers.length,
-            itemBuilder: (context, index) {
-              final server = servers[index];
-
-              void deleteServer() =>
-                  context.read<SettingsCubit>().removeServerFromList(server);
-
-              return Dismissible(
-                key: Key(server),
-                child: ContextRegion(
-                  builder: (context, button, controller) =>
-                      ListTile(title: Text(server), trailing: button),
-                  menuChildren: [
-                    MenuItemButton(
-                      leadingIcon: const PhosphorIcon(PhosphorIconsLight.trash),
-                      onPressed: deleteServer,
-                      child: Text(AppLocalizations.of(context).delete),
-                    ),
-                  ],
-                ),
-                onDismissed: (direction) => deleteServer(),
-              );
-            },
-          );
-        },
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          final settingsCubit = context.read<SettingsCubit>();
-          final address = await showDialog<String>(
-            context: context,
-            builder: (context) => NameDialog(
-              title: AppLocalizations.of(context).addServerList,
-              hint: 'https://example.com/servers.json',
-              button: AppLocalizations.of(context).add,
-              validator: (_) =>
-                  (value) => _parseServerListUrl(value ?? '') == null
-                  ? AppLocalizations.of(context).invalidServerListUrl
-                  : null,
-            ),
-          );
-          if (address == null) return;
-          final uri = _parseServerListUrl(address);
-          if (uri == null) return;
-          await settingsCubit.addServerToList(uri.toString());
-        },
-        label: Text(AppLocalizations.of(context).add),
-        icon: const PhosphorIcon(PhosphorIconsLight.plus),
-      ),
-    );
-  }
 }

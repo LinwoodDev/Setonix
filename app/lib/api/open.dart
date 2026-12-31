@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:swamp_api/swamp_api.dart';
 import 'package:setonix/src/generated/i18n/app_localizations.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:setonix/main.dart';
@@ -102,11 +103,20 @@ Uri parseConnectUri(Uri uri) {
   if (uri.host != kLaunchHost) {
     return uri;
   }
-  final param = uri.queryParameters['url'];
+  final param = uri.queryParameters['address'] ?? uri.queryParameters['url'];
   if (param == null) {
     return uri;
   }
   return Uri.parse(param);
+}
+
+Uri gameServerAddress(String address, bool secure, {bool webSockets = true}) {
+  final raw = address.trim();
+  // An IPv4 address with a port is not a valid URI without an authority.
+  final uri = parseConnectUri(Uri.tryParse(raw) ?? Uri.parse('//$raw'));
+  return isSwampAddress(uri)
+      ? uri
+      : buildServerAddress(uri, secure, webSockets: webSockets);
 }
 
 Future<bool> openReleaseNotes() {

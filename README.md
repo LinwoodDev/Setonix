@@ -39,7 +39,7 @@ Setonix is a table sandbox game where you can decide how to play. Spawn cards ev
 - **Tables and teams:** Organize multiple tables, restrict playing areas, bookmark waypoints, and use team-private cells for hidden hands.
 - **Notes and chat:** Keep Markdown rules and live game actions beside the board, link between notes, and chat with other players.
 - **Game modes:** Play scripted Chess with legal moves and special rules, or Blackjack with competitive and dealer rules. Add custom Luau rules on native platforms, the web, and dedicated servers.
-- **Multiplayer:** Host from a native app through WebSockets or Swamp, join LAN games, or run a dedicated server with roles, moderation, and persistent bans.
+- **Multiplayer** lets you host a Swamp room in the browser or a native app, host a WebSocket game on a native device, join LAN games, or run a dedicated server with roles, moderation, and persistent bans.
 - **Local identities:** Authenticate with public-key accounts and move identities between devices using passphrase-encrypted backups.
 - **Custom packs:** Create figures, textures, decks, boards, backgrounds, translations, and modes in shareable content packs.
 - **Cross platform:** Play on Android, Windows, Linux, macOS, and in the browser, with an iOS preview available.
@@ -48,7 +48,7 @@ Read the [getting-started guide](https://setonix.world/docs/v1/intro/), [feature
 
 ## Preview limitations
 
-Setonix is still in development. Clients and servers negotiate protocol versions; use compatible builds. Multiplayer hosting from the browser is unavailable, and dedicated-server multi-world routing is incomplete. Some script and save failures still have limited user-facing diagnostics. See [troubleshooting](https://setonix.world/docs/v1/troubleshooting/) for known limitations and recovery steps.
+Setonix is still in development. Use compatible builds because clients and servers negotiate protocol versions. Dedicated-server multi-world routing is incomplete. Some script and save failures still have limited user-facing diagnostics. See [troubleshooting](https://setonix.world/docs/v1/troubleshooting/) for known limitations and recovery steps.
 
 Local games work offline after the app and packs are installed. LAN games can work without internet access; public directories and Swamp services require network access. Browser saves belong to the browser profile, so export important games separately.
 

@@ -1,331 +1,209 @@
 import 'dart:convert';
 
-import 'package:setonix/api/open.dart';
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_leap/material_leap.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:settings_leap/settings_leap.dart';
+import 'package:setonix/api/open.dart';
+import 'package:setonix/bloc/settings.dart';
 import 'package:setonix/pages/settings/intro.dart';
 import 'package:setonix/src/generated/i18n/app_localizations.dart';
-import 'package:setonix/bloc/settings.dart';
-import 'package:setonix/theme.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:http/http.dart' as http;
 
-@immutable
-class Meta {
-  final String stableVersion, nightlyVersion, developVersion, mainVersion;
+final generalSettingsPage = SettingsLeapPage<SetonixSettings>(
+  displayName: (context) => AppLocalizations.of(context).general,
+  icon: PhosphorIconsLight.gear,
+  sections: {
+    'update': SettingsLeapSection(
+      displayName: (context) => AppLocalizations.of(context).update,
+      settings: [
+        SettingsLeapCustomSetting(
+          id: 'currentVersion',
+          displayName: (context) => AppLocalizations.of(context).currentVersion,
+          builder: (context, state) => FutureBuilder(
+            future: PackageInfo.fromPlatform(),
+            builder: (context, snapshot) => _versionTile(
+              context,
+              AppLocalizations.of(context).currentVersion,
+              snapshot.data?.version,
+            ),
+          ),
+        ),
+        SettingsLeapCustomSetting(
+          id: 'checkForUpdates',
+          displayName: (context) =>
+              AppLocalizations.of(context).checkForUpdates,
+          descriptionBuilder: (context) =>
+              AppLocalizations.of(context).checkForUpdatesWarning,
+          enabled: (context, state) => !kIsWeb,
+          builder: (context, state) => const _UpdateCheckSetting(),
+        ),
+      ],
+    ),
+    'community': SettingsLeapSection(
+      settings: [
+        SettingsLeapActionSetting(
+          displayName: (context) => AppLocalizations.of(context).showIntro,
+          icon: PhosphorIconsLight.info,
+          onTap: (context) => showDialog<void>(
+            context: context,
+            builder: (context) => const IntroDialog(),
+          ),
+        ),
+        _link(
+          (context) => AppLocalizations.of(context).documentation,
+          PhosphorIconsLight.article,
+          'https://setonix.linwood.dev',
+        ),
+        SettingsLeapActionSetting(
+          displayName: (context) => AppLocalizations.of(context).releaseNotes,
+          icon: PhosphorIconsLight.flag,
+          onTap: (context) => openReleaseNotes(),
+        ),
+        for (final service in ['Matrix', 'Discord'])
+          _link(
+            (context) => service,
+            PhosphorIconsLight.users,
+            'https://go.linwood.dev/${service.toLowerCase()}',
+          ),
+        _link(
+          (context) => AppLocalizations.of(context).source,
+          PhosphorIconsLight.code,
+          'https://go.linwood.dev/setonix/source',
+        ),
+        _link(
+          (context) => AppLocalizations.of(context).changelog,
+          PhosphorIconsLight.arrowCounterClockwise,
+          'https://setonix.linwood.dev/changelog',
+        ),
+      ],
+    ),
+    'legal': SettingsLeapSection(
+      settings: [
+        _link(
+          (context) => AppLocalizations.of(context).license,
+          PhosphorIconsLight.stack,
+          'https://go.linwood.dev/setonix/license',
+        ),
+        _link(
+          (context) => AppLocalizations.of(context).imprint,
+          PhosphorIconsLight.identificationCard,
+          'https://go.linwood.dev/imprint',
+        ),
+        _link(
+          (context) => AppLocalizations.of(context).privacypolicy,
+          PhosphorIconsLight.shield,
+          'https://setonix.linwood.dev/privacypolicy',
+        ),
+        SettingsLeapActionSetting(
+          displayName: (context) =>
+              AppLocalizations.of(context).thirdPartyLicenses,
+          icon: PhosphorIconsLight.file,
+          onTap: (context) => showLicensePage(context: context),
+        ),
+      ],
+    ),
+  },
+);
 
-  const Meta({
-    required this.stableVersion,
-    required this.nightlyVersion,
-    required this.developVersion,
-    required this.mainVersion,
-  });
-  Meta.fromJson(Map<String, dynamic> json)
-    : stableVersion = json['version']?['stable'] ?? '?',
-      nightlyVersion = json['version']?['nightly'] ?? '?',
-      developVersion = json['version']?['develop'] ?? '?',
-      mainVersion = json['version']?['main'] ?? '?';
-}
+SettingsLeapActionSetting<SetonixSettings> _link(
+  SettingsLeapDisplayName displayName,
+  IconData icon,
+  String url,
+) => SettingsLeapActionSetting(
+  displayName: displayName,
+  icon: icon,
+  onTap: (context) => launchUrl(Uri.parse(url), mode: .externalApplication),
+);
 
-class GeneralSettingsPage extends StatefulWidget {
-  final bool inView;
-  const GeneralSettingsPage({super.key, this.inView = false});
+Widget _versionTile(BuildContext context, String label, String? version) =>
+    ListTile(
+      title: Text(label),
+      subtitle: Text(version ?? '?'),
+      onTap: version == null ? null : () => saveToClipboard(context, version),
+    );
+
+typedef _Versions = ({
+  String current,
+  String stable,
+  String nightly,
+  bool isNightly,
+});
+
+class _UpdateCheckSetting extends StatefulWidget {
+  const _UpdateCheckSetting();
 
   @override
-  State<GeneralSettingsPage> createState() => _GeneralSettingsPageState();
+  State<_UpdateCheckSetting> createState() => _UpdateCheckSettingState();
 }
 
-class _GeneralSettingsPageState extends State<GeneralSettingsPage> {
-  Future<Meta>? _metaFuture;
+class _UpdateCheckSettingState extends State<_UpdateCheckSetting> {
+  Future<_Versions>? _versions;
 
-  void loadMeta() => setState(() {
-    _metaFuture = _fetchMeta();
-  });
-
-  Future<Meta> _fetchMeta() async {
-    final response = await http.get(
-      Uri.parse('https://setonix.linwood.dev/meta.json'),
+  Future<_Versions> _fetchVersions() async {
+    final current = (await PackageInfo.fromPlatform()).version;
+    final body = await http.read(Uri.https('setonix.linwood.dev', 'meta.json'));
+    final versions = jsonDecode(body)['version'] as Map<String, dynamic>;
+    return (
+      current: current,
+      stable: versions['stable'] as String? ?? '?',
+      nightly: versions['nightly'] as String? ?? '?',
+      isNightly: [
+        'nightly',
+        'develop',
+        'main',
+      ].any((key) => versions[key] == current),
     );
-    return Meta.fromJson({...json.decode(response.body)});
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: widget.inView ? Colors.transparent : null,
-      appBar: WindowTitleBar<SettingsCubit, SetonixSettings>(
-        title: Text(AppLocalizations.of(context).general),
-        backgroundColor: widget.inView ? Colors.transparent : null,
-        inView: widget.inView,
-      ),
-      body: FutureBuilder(
-        future: PackageInfo.fromPlatform(),
-        builder: (context, snapshot) {
-          final currentVersion = snapshot.data?.version ?? '?';
-          return ListView(
-            children: [
-              Card(
-                margin: settingsCardMargin,
-                child: Padding(
-                  padding: settingsCardPadding,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: settingsCardTitlePadding,
-                        child: Text(
-                          AppLocalizations.of(context).update,
-                          style: Theme.of(context).textTheme.headlineSmall,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      ListTile(
-                        title: Text(
-                          AppLocalizations.of(context).currentVersion,
-                        ),
-                        subtitle: Text(currentVersion),
-                        onTap: () => saveToClipboard(context, currentVersion),
-                      ),
-                      if (!kIsWeb)
-                        FutureBuilder<Meta>(
-                          future: _metaFuture,
-                          builder: (context, snapshot) {
-                            if (snapshot.hasError) {
-                              return Text('Error: ${snapshot.error}');
-                            }
-                            if (snapshot.connectionState ==
-                                ConnectionState.waiting) {
-                              return const Center(
-                                child: CircularProgressIndicator(),
-                              );
-                            }
-                            if (!snapshot.hasData) {
-                              return ListTile(
-                                title: Text(
-                                  AppLocalizations.of(context).checkForUpdates,
-                                ),
-                                subtitle: Text(
-                                  AppLocalizations.of(context)
-                                      .checkForUpdatesWarning,
-                                ),
-                                onTap: loadMeta,
-                              );
-                            }
-                            final meta = snapshot.data!;
-                            final stableVersion = meta.stableVersion;
-                            final nightlyVersion = meta.nightlyVersion;
-                            final developVersion = meta.developVersion;
-                            final mainVersion = meta.mainVersion;
-                            final isStable = currentVersion == stableVersion;
-                            final isNightly = currentVersion == nightlyVersion;
-                            final isDevelop = currentVersion == developVersion;
-                            final isMain = currentVersion == mainVersion;
-                            final isError =
-                                meta.nightlyVersion == '?' ||
-                                meta.stableVersion == '?';
-                            final isUpdateAvailable =
-                                !isError &&
-                                !isStable &&
-                                !isNightly &&
-                                !isDevelop &&
-                                !isMain;
-                            return Column(
-                              children: [
-                                ListTile(
-                                  title: Text(
-                                    AppLocalizations.of(context).stable,
-                                  ),
-                                  subtitle: Text(stableVersion),
-                                  onTap: () =>
-                                      saveToClipboard(context, stableVersion),
-                                ),
-                                ListTile(
-                                  title: Text(
-                                    AppLocalizations.of(context).nightly,
-                                  ),
-                                  subtitle: Text(nightlyVersion),
-                                  onTap: () =>
-                                      saveToClipboard(context, nightlyVersion),
-                                ),
-                                const Divider(),
-                                if (isStable) ...[
-                                  ListTile(
-                                    title: Text(
-                                      AppLocalizations.of(context)
-                                          .usingLatestStable,
-                                    ),
-                                  ),
-                                ] else if (isNightly ||
-                                    isDevelop ||
-                                    isMain) ...[
-                                  ListTile(
-                                    title: Text(
-                                      AppLocalizations.of(context)
-                                          .usingLatestNightly,
-                                    ),
-                                  ),
-                                ] else if (isError) ...[
-                                  ListTile(
-                                    title: Text(
-                                      AppLocalizations.of(context).error,
-                                    ),
-                                  ),
-                                ] else if (isUpdateAvailable)
-                                  ListTile(
-                                    title: Text(
-                                      AppLocalizations.of(context)
-                                          .updateAvailable,
-                                    ),
-                                    subtitle: Text(
-                                      AppLocalizations.of(context).updateNow,
-                                    ),
-                                    leading: const PhosphorIcon(
-                                      PhosphorIconsLight.arrowRight,
-                                    ),
-                                    onTap: () async {
-                                      await launchUrl(
-                                        Uri.parse(
-                                          'https://setonix.linwood.dev/downloads',
-                                        ),
-                                        mode: LaunchMode.externalApplication,
-                                      );
-                                    },
-                                  ),
-                              ],
-                            );
-                          },
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              Card(
-                margin: settingsCardMargin,
-                child: Padding(
-                  padding: settingsCardPadding,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      ListTile(
-                        leading: const PhosphorIcon(PhosphorIconsLight.info),
-                        title: Text(AppLocalizations.of(context).showIntro),
-                        onTap: () => showDialog(
-                          context: context,
-                          builder: (context) => IntroDialog(),
-                        ),
-                      ),
-                      ListTile(
-                        leading: const PhosphorIcon(PhosphorIconsLight.article),
-                        title: Text(AppLocalizations.of(context).documentation),
-                        onTap: () => launchUrl(
-                          Uri.https('setonix.linwood.dev', ''),
-                          mode: LaunchMode.externalApplication,
-                        ),
-                      ),
-                      ListTile(
-                        leading: const PhosphorIcon(PhosphorIconsLight.flag),
-                        title: Text(AppLocalizations.of(context).releaseNotes),
-                        onTap: () => openReleaseNotes(),
-                      ),
-                      ListTile(
-                        leading: const PhosphorIcon(PhosphorIconsLight.users),
-                        title: const Text('Matrix'),
-                        onTap: () => launchUrl(
-                          Uri.https('go.linwood.dev', 'matrix'),
-                          mode: LaunchMode.externalApplication,
-                        ),
-                      ),
-                      ListTile(
-                        leading: const PhosphorIcon(PhosphorIconsLight.users),
-                        title: const Text('Discord'),
-                        onTap: () => launchUrl(
-                          Uri.https('go.linwood.dev', 'discord'),
-                          mode: LaunchMode.externalApplication,
-                        ),
-                      ),
-                      /*ListTile(
-                        leading: const PhosphorIcon(
-                          PhosphorIconsLight.translate,
-                        ),
-                        title: const Text('Translate'),
-                        onTap: () => launchUrl(
-                          Uri.https('go.linwood.dev', 'setonix/translate'),
-                          mode: LaunchMode.externalApplication,
-                        ),
-                      ),*/
-                      ListTile(
-                        leading: const PhosphorIcon(PhosphorIconsLight.code),
-                        title: Text(AppLocalizations.of(context).source),
-                        onTap: () => launchUrl(
-                          Uri.https('go.linwood.dev', 'setonix/source'),
-                          mode: LaunchMode.externalApplication,
-                        ),
-                      ),
-                      ListTile(
-                        leading: const PhosphorIcon(
-                          PhosphorIconsLight.arrowCounterClockwise,
-                        ),
-                        title: Text(AppLocalizations.of(context).changelog),
-                        onTap: () => launchUrl(
-                          Uri.https('setonix.linwood.dev', 'changelog'),
-                          mode: LaunchMode.externalApplication,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Card(
-                margin: settingsCardMargin,
-                child: Padding(
-                  padding: settingsCardPadding,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      ListTile(
-                        leading: const PhosphorIcon(PhosphorIconsLight.stack),
-                        title: Text(AppLocalizations.of(context).license),
-                        onTap: () => launchUrl(
-                          Uri.https('go.linwood.dev', 'setonix/license'),
-                          mode: LaunchMode.externalApplication,
-                        ),
-                      ),
-                      ListTile(
-                        leading: const PhosphorIcon(
-                          PhosphorIconsLight.identificationCard,
-                        ),
-                        title: Text(AppLocalizations.of(context).imprint),
-                        onTap: () => launchUrl(
-                          Uri.https('go.linwood.dev', 'imprint'),
-                          mode: LaunchMode.externalApplication,
-                        ),
-                      ),
-                      ListTile(
-                        leading: const PhosphorIcon(PhosphorIconsLight.shield),
-                        title: Text(AppLocalizations.of(context).privacypolicy),
-                        onTap: () => launchUrl(
-                          Uri.https('setonix.linwood.dev', 'privacypolicy'),
-                          mode: LaunchMode.externalApplication,
-                        ),
-                      ),
-                      ListTile(
-                        title: Text(
-                          AppLocalizations.of(context).thirdPartyLicenses,
-                        ),
-                        leading: const PhosphorIcon(PhosphorIconsLight.file),
-                        onTap: () => showLicensePage(context: context),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+    final loc = AppLocalizations.of(context);
+    return FutureBuilder(
+      future: _versions,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == .waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final versions = snapshot.data;
+        if (versions == null) {
+          return ListTile(
+            title: Text(loc.checkForUpdates),
+            subtitle: Text(
+              snapshot.hasError
+                  ? '${loc.error}: ${snapshot.error}'
+                  : loc.checkForUpdatesWarning,
+            ),
+            onTap: () => setState(() => _versions = _fetchVersions()),
           );
-        },
-      ),
+        }
+        return Column(
+          children: [
+            _versionTile(context, loc.stable, versions.stable),
+            _versionTile(context, loc.nightly, versions.nightly),
+            const Divider(),
+            if (versions.current == versions.stable)
+              ListTile(title: Text(loc.usingLatestStable))
+            else if (versions.isNightly)
+              ListTile(title: Text(loc.usingLatestNightly))
+            else if (versions.stable == '?' || versions.nightly == '?')
+              ListTile(title: Text(loc.error))
+            else
+              ListTile(
+                title: Text(loc.updateAvailable),
+                subtitle: Text(loc.updateNow),
+                leading: const PhosphorIcon(PhosphorIconsLight.arrowRight),
+                onTap: () => launchUrl(
+                  Uri.https('setonix.linwood.dev', 'downloads'),
+                  mode: .externalApplication,
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

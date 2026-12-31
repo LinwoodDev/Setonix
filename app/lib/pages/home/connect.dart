@@ -5,6 +5,8 @@ import 'package:setonix/src/generated/i18n/app_localizations.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_leap/material_leap.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:setonix/api/open.dart';
+import 'package:swamp_api/swamp_api.dart';
 import 'package:setonix/bloc/settings.dart';
 import 'package:setonix/services/network.dart';
 import 'package:setonix/widgets/search.dart';
@@ -23,23 +25,59 @@ void _connect(
   );
 }
 
-class ConnectEditDialog extends StatelessWidget {
+class ConnectEditDialog extends StatefulWidget {
   final ListGameServer? initialValue;
   final int? index;
 
   const ConnectEditDialog({super.key, this.initialValue, this.index});
 
   @override
-  Widget build(BuildContext context) {
-    String address = initialValue?.address ?? '';
-    String name = initialValue?.name ?? '';
-    bool secure = initialValue?.secure ?? true;
-    bool highlighted = initialValue?.highlighted ?? true;
+  State<ConnectEditDialog> createState() => _ConnectEditDialogState();
+}
 
-    final secureSwitchEnabled = !kIsWeb || Uri.base.isScheme('HTTP');
+class _ConnectEditDialogState extends State<ConnectEditDialog> {
+  late String _address = widget.initialValue?.address ?? '';
+  late String _name = widget.initialValue?.name ?? '';
+  late bool _secure = widget.initialValue?.secure ?? true;
+  late bool _highlighted = widget.initialValue?.highlighted ?? true;
+  final _addressField = GlobalKey<FormFieldState<String>>();
+
+  Uri? get _server {
+    if (_address.trim().isEmpty) return null;
+    try {
+      return gameServerAddress(_address, _secure);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  String? _validateAddress(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return LeapLocalizations.of(context).shouldNotEmpty;
+    }
+    final loc = AppLocalizations.of(context);
+    final uri = _server;
+    if (uri == null || uri.host.contains('%')) return loc.invalidServerAddress;
+    if (isSwampAddress(uri)) {
+      try {
+        decodeSwampInvite(uri);
+      } on FormatException {
+        return loc.invalidSwampInvite;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final uri = _server;
+    final isSwamp = uri != null && isSwampAddress(uri);
+    // Swamp invitations already specify the relay's transport.
+    final secure = isSwamp ? uri.isScheme('swamp+wss') : _secure;
 
     void connect() {
-      _connect(context, address, secure);
+      if (!_addressField.currentState!.validate()) return;
+      _connect(context, _address.trim(), secure);
     }
 
     return ResponsiveAlertDialog(
@@ -66,57 +104,58 @@ class ConnectEditDialog extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          if (index != null) ...[
+          if (widget.index != null) ...[
             TextFormField(
-              initialValue: name,
+              initialValue: _name,
               decoration: InputDecoration(
                 labelText: AppLocalizations.of(context).name,
                 filled: true,
               ),
-              onChanged: (value) => name = value,
+              onChanged: (value) => _name = value,
             ),
             const SizedBox(height: 8),
           ],
           TextFormField(
-            initialValue: address,
-            onChanged: (value) => address = value,
+            key: _addressField,
+            initialValue: _address,
+            onChanged: (value) => setState(() => _address = value),
+            validator: _validateAddress,
             decoration: InputDecoration(
               labelText: AppLocalizations.of(context).address,
               filled: true,
             ),
-            onFieldSubmitted: index == null ? (_) => connect() : null,
+            onFieldSubmitted: widget.index == null ? (_) => connect() : null,
           ),
           const SizedBox(height: 8),
-          StatefulBuilder(
-            builder: (context, setState) => SwitchListTile(
-              title: Text(AppLocalizations.of(context).highlighted),
-              value: highlighted,
-              onChanged: (value) => setState(() => highlighted = value),
-            ),
+          SwitchListTile(
+            title: Text(AppLocalizations.of(context).highlighted),
+            value: _highlighted,
+            onChanged: (value) => setState(() => _highlighted = value),
           ),
-          if (secureSwitchEnabled)
-            StatefulBuilder(
-              builder: (context, setState) => SwitchListTile(
-                title: Text(AppLocalizations.of(context).secure),
-                value: secure,
-                onChanged: (value) => setState(() => secure = value),
-              ),
+          if (isSwamp || !kIsWeb || Uri.base.isScheme('http'))
+            SwitchListTile(
+              title: Text(AppLocalizations.of(context).secure),
+              value: secure,
+              onChanged: isSwamp
+                  ? null
+                  : (value) => setState(() => _secure = value),
             ),
         ],
       ),
       actions: [
         ElevatedButton.icon(
           onPressed: () {
+            if (!_addressField.currentState!.validate()) return;
             final cubit = context.read<SettingsCubit>();
-            var updated = initialValue ?? ListGameServer(address: '');
+            var updated = widget.initialValue ?? ListGameServer(address: '');
             updated = updated.copyWith(
-              address: address,
+              address: _address.trim(),
               secure: secure,
-              name: name,
-              highlighted: highlighted,
+              name: _name,
+              highlighted: _highlighted,
             );
-            if (index != null) {
-              cubit.updateServer(index!, updated);
+            if (widget.index case final index?) {
+              cubit.updateServer(index, updated);
             } else {
               cubit.addServer(updated);
             }
@@ -125,7 +164,7 @@ class ConnectEditDialog extends StatelessWidget {
           label: Text(AppLocalizations.of(context).save),
           icon: const Icon(PhosphorIconsLight.floppyDisk),
         ),
-        if (index == null)
+        if (widget.index == null)
           FilledButton.icon(
             onPressed: connect,
             label: Text(AppLocalizations.of(context).connect),

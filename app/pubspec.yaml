@@ -26,7 +26,6 @@ dependencies:
   flutter_web_plugins:
     sdk: flutter
   intl: ^0.20.3
-  flutter_localized_locales: ^2.0.5
   # UI
   phosphor_flutter:
     git:
@@ -37,6 +36,11 @@ dependencies:
       url: https://github.com/LinwoodDev/dart_pkgs.git
       ref: bc8e4ada55e2c75ba4983b60a706206e480b8669
       path: packages/material_leap
+  settings_leap:
+    git:
+      url: https://github.com/LinwoodDev/dart_pkgs.git
+      ref: 0a78a8a3816c9f5bb99aaa1f65ddae8061b6e650
+      path: packages/settings_leap
   flex_color_scheme: ^9.0.0
   flutter_svg: ^2.6.0
   window_manager: ^0.7.2
@@ -71,7 +75,7 @@ dependencies:
   swamp_api:
     git:
       url: https://github.com/LinwoodDev/Swamp.git
-      ref: f0b6def5238cc742636e0247151ff1ee3fe067f8
+      ref: f77c4b1ef74d2588bf351cb4a4edf550a371f997
       path: api
   # System Information
   dynamic_color: ^2.1.0

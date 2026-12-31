@@ -1,271 +1,117 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:setonix/src/generated/i18n/app_localizations.dart';
-import 'package:flutter_localized_locales/flutter_localized_locales.dart';
 import 'package:material_leap/material_leap.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:settings_leap/settings_leap.dart';
+import 'package:setonix/bloc/settings.dart';
+import 'package:setonix/src/generated/i18n/app_localizations.dart';
+import 'package:setonix/theme.dart';
 
-import '../../bloc/settings.dart';
-import '../../main.dart';
-import '../../theme.dart';
-
-class PersonalizationSettingsPage extends StatelessWidget {
-  final bool inView;
-  const PersonalizationSettingsPage({super.key, this.inView = false});
-
-  String _getThemeName(BuildContext context, ThemeMode mode) => switch (mode) {
-    ThemeMode.system => AppLocalizations.of(context).systemTheme,
-    ThemeMode.light => AppLocalizations.of(context).lightTheme,
-    ThemeMode.dark => AppLocalizations.of(context).darkTheme,
-  };
-
-  String _getLocaleName(BuildContext context, String locale) =>
-      locale.isNotEmpty
-      ? LocaleNames.of(context)?.nameOf(locale.replaceAll('-', '_')) ?? locale
-      : AppLocalizations.of(context).systemLocale;
-
-  String _getDensityName(BuildContext context, ThemeDensity density) =>
-      switch (density) {
-        ThemeDensity.system => AppLocalizations.of(context).systemTheme,
-        ThemeDensity.maximize => LeapLocalizations.of(context).maximize,
-        ThemeDensity.desktop => AppLocalizations.of(context).desktop,
-        ThemeDensity.compact => AppLocalizations.of(context).compact,
-        ThemeDensity.standard => AppLocalizations.of(context).standard,
-        ThemeDensity.comfortable => AppLocalizations.of(context).comfortable,
-      };
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: inView ? Colors.transparent : null,
-      appBar: WindowTitleBar<SettingsCubit, SetonixSettings>(
-        inView: inView,
-        backgroundColor: inView ? Colors.transparent : null,
-        title: Text(AppLocalizations.of(context).personalization),
-      ),
-      body: BlocBuilder<SettingsCubit, SetonixSettings>(
-        builder: (context, state) {
-          final design = state.design;
-          return ListView(
-            children: [
-              Card(
-                margin: settingsCardMargin,
-                child: Padding(
-                  padding: settingsCardPadding,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      ListTile(
-                        leading: const PhosphorIcon(PhosphorIconsLight.eye),
-                        title: Text(AppLocalizations.of(context).theme),
-                        subtitle: Text(_getThemeName(context, state.theme)),
-                        onTap: () => _openThemeModal(context),
-                      ),
-                      ListTile(
-                        leading: const PhosphorIcon(PhosphorIconsLight.palette),
-                        title: Text(AppLocalizations.of(context).design),
-                        subtitle: Text(
-                          design.isEmpty
-                              ? AppLocalizations.of(context).systemTheme
-                              : design,
-                        ),
-                        trailing: ThemeBox(
-                          theme: getThemeData(state.design, false),
-                        ),
-                        onTap: () => _openDesignModal(context),
-                      ),
-                      ListTile(
-                        leading: const PhosphorIcon(
-                          PhosphorIconsLight.translate,
-                        ),
-                        title: Text(AppLocalizations.of(context).locale),
-                        subtitle: Text(
-                          AppLocalizations.of(context).comingSoon /*_getLocaleName(context, state.localeTag)*/,
-                        ),
-                        onTap: null /*() => _openLocaleModal(context)*/,
-                      ),
-                      ListTile(
-                        leading: const PhosphorIcon(
-                          PhosphorIconsLight.gridNine,
-                        ),
-                        title: Text(AppLocalizations.of(context).density),
-                        subtitle: Text(_getDensityName(context, state.density)),
-                        onTap: () => _openDensityModal(context),
-                      ),
-                      SwitchListTile(
-                        title: Text(AppLocalizations.of(context).highContrast),
-                        secondary: const PhosphorIcon(
-                          PhosphorIconsLight.circleHalf,
-                        ),
-                        value: state.highContrast,
-                        onChanged: (value) => context
-                            .read<SettingsCubit>()
-                            .changeHighContrast(value),
-                      ),
-                      if (!kIsWeb && (Platform.isWindows || Platform.isLinux))
-                        SwitchListTile(
-                          value: state.nativeTitleBar,
-                          title: Text(
-                            AppLocalizations.of(context).nativeTitleBar,
-                          ),
-                          secondary: const PhosphorIcon(
-                            PhosphorIconsLight.appWindow,
-                          ),
-                          onChanged: (value) => context
-                              .read<SettingsCubit>()
-                              .changeNativeTitleBar(value),
-                        ),
-                    ],
-                  ),
-                ),
+final personalizationSettingsPage = SettingsLeapPage<SetonixSettings>(
+  displayName: (context) => AppLocalizations.of(context).personalization,
+  icon: PhosphorIconsLight.monitor,
+  sections: {
+    'appearance': SettingsLeapSection(
+      settings: [
+        SettingsLeapEnumSetting(
+          id: 'theme',
+          displayName: (context) => AppLocalizations.of(context).theme,
+          icon: PhosphorIconsLight.eye,
+          values: ThemeMode.values,
+          read: (state) => state.theme,
+          write: (context, value) =>
+              context.read<SettingsCubit>().changeTheme(value),
+          valueLabel: (context, value) => switch (value) {
+            .system => AppLocalizations.of(context).systemTheme,
+            .light => AppLocalizations.of(context).lightTheme,
+            .dark => AppLocalizations.of(context).darkTheme,
+          },
+          valueLeadingBuilder: (context, value) => PhosphorIcon(switch (value) {
+            .system => PhosphorIconsLight.power,
+            .light => PhosphorIconsLight.sun,
+            .dark => PhosphorIconsLight.moon,
+          }),
+        ),
+        SettingsLeapListSetting<SetonixSettings, String>(
+          id: 'design',
+          displayName: (context) => AppLocalizations.of(context).design,
+          icon: PhosphorIconsLight.palette,
+          options: [
+            for (final design in ['', ...getThemes()])
+              SettingsLeapOption(
+                id: design.isEmpty ? 'system' : design,
+                value: design,
+                displayName: (context) => design.isEmpty
+                    ? AppLocalizations.of(context).systemTheme
+                    : design,
+                leadingBuilder: (context) =>
+                    ThemeBox(theme: getThemeData(design, false)),
               ),
-              Card(
-                margin: settingsCardMargin,
-                child: Padding(
-                  padding: settingsCardPadding,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SwitchListTile(
-                        title: Text(AppLocalizations.of(context).stackedCards),
-                        secondary: const PhosphorIcon(PhosphorIconsLight.stack),
-                        value: state.stackedCards,
-                        onChanged: (value) => context
-                            .read<SettingsCubit>()
-                            .changeStackedCards(value),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  void _openDensityModal(BuildContext context) {
-    final cubit = context.read<SettingsCubit>();
-    final density = cubit.state.density;
-
-    showLeapBottomSheet(
-      context: context,
-      titleBuilder: (ctx) => Text(AppLocalizations.of(context).density),
-      childrenBuilder: (context) {
-        void changeDensity(ThemeDensity density) {
-          cubit.changeDensity(density);
-          Navigator.of(context).pop();
-        }
-
-        return ThemeDensity.values
-            .map(
-              (e) => ListTile(
-                title: Text(_getDensityName(context, e)),
-                selected: e == density,
-                onTap: () => changeDensity(e),
-              ),
-            )
-            .toList();
-      },
-    );
-  }
-
-  void _openDesignModal(BuildContext context) {
-    final cubit = context.read<SettingsCubit>();
-    final design = cubit.state.design;
-
-    void changeDesign(String design) {
-      cubit.changeDesign(design);
-      Navigator.of(context).pop();
-    }
-
-    showLeapBottomSheet(
-      context: context,
-      titleBuilder: (context) => Text(AppLocalizations.of(context).theme),
-      childrenBuilder: (context) => [
-        ListTile(
-          title: Text(AppLocalizations.of(context).systemTheme),
-          selected: design.isEmpty,
-          onTap: () => changeDesign(''),
-          leading: ThemeBox(theme: getThemeData('', false)),
+          ],
+          read: (state) => state.design,
+          write: (context, value) =>
+              context.read<SettingsCubit>().changeDesign(value),
         ),
-        ...getThemes().map((e) {
-          final theme = getThemeData(e, false);
-          return ListTile(
-            title: Text(e),
-            selected: e == design,
-            onTap: () => changeDesign(e),
-            leading: ThemeBox(theme: theme),
-          );
-        }),
-      ],
-    );
-  }
-
-  void _openThemeModal(BuildContext context) {
-    final cubit = context.read<SettingsCubit>();
-    final currentTheme = cubit.state.theme;
-    void changeTheme(ThemeMode themeMode) {
-      cubit.changeTheme(themeMode);
-      Navigator.of(context).pop();
-    }
-
-    showLeapBottomSheet(
-      context: context,
-      titleBuilder: (context) => Text(AppLocalizations.of(context).theme),
-      childrenBuilder: (context) => [
-        ListTile(
-          title: Text(AppLocalizations.of(context).systemTheme),
-          selected: currentTheme == ThemeMode.system,
-          leading: const PhosphorIcon(PhosphorIconsLight.power),
-          onTap: () => changeTheme(ThemeMode.system),
-        ),
-        ListTile(
-          title: Text(AppLocalizations.of(context).lightTheme),
-          selected: currentTheme == ThemeMode.light,
-          leading: const PhosphorIcon(PhosphorIconsLight.sun),
-          onTap: () => changeTheme(ThemeMode.light),
-        ),
-        ListTile(
-          title: Text(AppLocalizations.of(context).darkTheme),
-          selected: currentTheme == ThemeMode.dark,
-          leading: const PhosphorIcon(PhosphorIconsLight.moon),
-          onTap: () => changeTheme(ThemeMode.dark),
-        ),
-      ],
-    );
-  }
-
-  // ignore: unused_element
-  void _openLocaleModal(BuildContext context) {
-    final cubit = context.read<SettingsCubit>();
-    var currentLocale = cubit.state.localeTag;
-    var locales = getLocales();
-    void changeLocale(Locale? locale) {
-      cubit.changeLocale(locale);
-      Navigator.of(context).pop();
-    }
-
-    showLeapBottomSheet(
-      context: context,
-      childrenBuilder: (context) => [
-        ListTile(
-          title: Text(AppLocalizations.of(context).defaultLocale),
-          selected: currentLocale.isEmpty,
-          onTap: () => changeLocale(null),
-        ),
-        ...locales.map(
-          (e) => ListTile(
-            title: Text(_getLocaleName(context, e.toLanguageTag())),
-            selected: currentLocale == e.toLanguageTag(),
-            onTap: () => changeLocale(e),
+        SettingsLeapCustomSetting(
+          id: 'locale',
+          displayName: (context) => AppLocalizations.of(context).locale,
+          builder: (context, state) => ListTile(
+            leading: const PhosphorIcon(PhosphorIconsLight.translate),
+            title: Text(AppLocalizations.of(context).locale),
+            subtitle: Text(AppLocalizations.of(context).comingSoon),
           ),
         ),
+        SettingsLeapEnumSetting(
+          id: 'density',
+          displayName: (context) => AppLocalizations.of(context).density,
+          icon: PhosphorIconsLight.gridNine,
+          values: ThemeDensity.values,
+          read: (state) => state.density,
+          write: (context, value) =>
+              context.read<SettingsCubit>().changeDensity(value),
+          valueLabel: (context, value) => switch (value) {
+            .system => AppLocalizations.of(context).systemTheme,
+            .maximize => LeapLocalizations.of(context).maximize,
+            .desktop => AppLocalizations.of(context).desktop,
+            .compact => AppLocalizations.of(context).compact,
+            .standard => AppLocalizations.of(context).standard,
+            .comfortable => AppLocalizations.of(context).comfortable,
+          },
+        ),
+        SettingsLeapBoolSetting(
+          id: 'highContrast',
+          displayName: (context) => AppLocalizations.of(context).highContrast,
+          icon: PhosphorIconsLight.circleHalf,
+          read: (state) => state.highContrast,
+          write: (context, value) =>
+              context.read<SettingsCubit>().changeHighContrast(value),
+        ),
+        SettingsLeapBoolSetting(
+          id: 'nativeTitleBar',
+          displayName: (context) => AppLocalizations.of(context).nativeTitleBar,
+          icon: PhosphorIconsLight.appWindow,
+          enabled: (context, state) =>
+              !kIsWeb &&
+              (defaultTargetPlatform == TargetPlatform.windows ||
+                  defaultTargetPlatform == TargetPlatform.linux),
+          read: (state) => state.nativeTitleBar,
+          write: (context, value) =>
+              context.read<SettingsCubit>().changeNativeTitleBar(value),
+        ),
       ],
-    );
-  }
-}
+    ),
+    'cards': SettingsLeapSection(
+      settings: [
+        SettingsLeapBoolSetting(
+          id: 'stackedCards',
+          displayName: (context) => AppLocalizations.of(context).stackedCards,
+          icon: PhosphorIconsLight.stack,
+          read: (state) => state.stackedCards,
+          write: (context, value) =>
+              context.read<SettingsCubit>().changeStackedCards(value),
+        ),
+      ],
+    ),
+  },
+);

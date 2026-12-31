@@ -8,6 +8,8 @@
 * Scroll through the full chat history with player names and timestamps
 * Highlight game updates and show unread counts on the chat button
 * Open the player list without leaving the board
+* Host Swamp rooms in the browser and join as a guest or with a saved access token
+* Search settings and open matching controls directly
 * Explain why a chess move is illegal
 * Speed up taps and save in the background during play
 * Fix a Windows crash when closing the app

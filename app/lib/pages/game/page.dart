@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_leap/material_leap.dart';
+import 'package:setonix/api/open.dart';
+import 'package:setonix/api/swamp.dart';
 import 'package:setonix/pages/game/auth.dart';
 import 'package:setonix/pages/game/dialog.dart';
 import 'package:setonix/src/generated/i18n/app_localizations.dart';
@@ -22,6 +24,7 @@ import 'package:setonix/pages/game/error.dart';
 import 'package:setonix/pages/game/filter.dart';
 import 'package:setonix/pages/game/multiplayer/dialog.dart';
 import 'package:setonix/pages/game/multiplayer/players.dart';
+import 'package:setonix/pages/game/multiplayer/swamp_token.dart';
 import 'package:setonix/pages/game/notes.dart';
 import 'package:setonix/pages/game/note_content.dart';
 import 'package:setonix/pages/game/notes_panel.dart';
@@ -277,12 +280,39 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _authenticateSwamp(MultiplayerCubit cubit, Uri uri) async {
+    final saved = await swampTokenStorage.join.read(uri);
+    if (!mounted || _leaving || cubit.isClosed) return;
+    final token = await showSwampJoinTokenDialog(
+      context,
+      uri,
+      savedToken: saved,
+    );
+    if (!mounted || _leaving || cubit.isClosed) return;
+    if (token == null) return _leaveGame(back: true);
+
+    await cubit.connectSwamp(uri, accessToken: token.value);
+    if (!mounted || _leaving || !cubit.isConnected) return;
+    if (!await swampTokenStorage.join.save(uri, token) &&
+        mounted &&
+        !_leaving) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context).swampTokenStorageFailed),
+        ),
+      );
+    }
+  }
+
   Future<Blocs> _initBloc([SetonixData? data]) async {
     final address = widget.address;
     final uri = address == null
         ? null
-        : buildServerAddress(Uri.parse(address.trim()), widget.secure);
-    final cubit = MultiplayerCubit(context.read<NetworkService>());
+        : gameServerAddress(address, widget.secure);
+    final cubit = MultiplayerCubit(
+      context.read<NetworkService>(),
+      onSwampGuestRejected: _authenticateSwamp,
+    );
     final world = WorldBloc(
       multiplayer: cubit,
       fileSystem: context.read<SetonixFileSystem>(),
@@ -430,7 +460,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                   _game = null;
                   return _buildError(
                     state: state,
-                    onReconnect: () async => (await _bloc)?.$1.reconnect(),
+                    onReconnect: bloc.$1.reconnect,
                   );
                 }
                 late final BoardGame game;

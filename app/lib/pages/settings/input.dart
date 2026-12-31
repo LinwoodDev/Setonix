@@ -1,69 +1,33 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:settings_leap/settings_leap.dart';
+import 'package:setonix/bloc/settings.dart';
 import 'package:setonix/src/generated/i18n/app_localizations.dart';
-import 'package:material_leap/material_leap.dart';
-import 'package:setonix/theme.dart';
 
-import '../../bloc/settings.dart';
-
-class InputsSettingsPage extends StatelessWidget {
-  final bool inView;
-  const InputsSettingsPage({super.key, this.inView = false});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: inView ? Colors.transparent : null,
-      appBar: WindowTitleBar<SettingsCubit, SetonixSettings>(
-        inView: inView,
-        backgroundColor: inView ? Colors.transparent : null,
-        title: Text(AppLocalizations.of(context).inputs),
-      ),
-      body: BlocBuilder<SettingsCubit, SetonixSettings>(
-        builder: (context, state) {
-          return ListView(
-            children: [
-              Card(
-                margin: settingsCardMargin,
-                child: Padding(
-                  padding: settingsCardPadding,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: settingsCardTitlePadding,
-                        child: Column(
-                          spacing: 8,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              AppLocalizations.of(context).sensitivity,
-                              style: TextTheme.of(context).headlineSmall,
-                            ),
-                            Text(AppLocalizations.of(context).sensitivityHint),
-                          ],
-                        ),
-                      ),
-                      ExactSlider(
-                        min: 10,
-                        max: 1000,
-                        defaultValue: 100,
-                        value: state.scrollSensitivity * 100,
-                        header: Text(AppLocalizations.of(context).scroll),
-                        fractionDigits: 0,
-                        onChangeEnd: (value) {
-                          final cubit = context.read<SettingsCubit>();
-                          cubit.changeScrollSensitivity(value / 100);
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
+final inputsSettingsPage = SettingsLeapPage<SetonixSettings>(
+  displayName: (context) => AppLocalizations.of(context).inputs,
+  icon: PhosphorIconsLight.keyboard,
+  sections: {
+    'sensitivity': SettingsLeapSection(
+      displayName: (context) => AppLocalizations.of(context).sensitivity,
+      settings: [
+        SettingsLeapSliderSetting(
+          id: 'scrollSensitivity',
+          displayName: (context) => AppLocalizations.of(context).scroll,
+          descriptionBuilder: (context) =>
+              AppLocalizations.of(context).sensitivityHint,
+          min: 10,
+          max: 1000,
+          defaultValue: 100,
+          fractionDigits: 0,
+          read: (state) => state.scrollSensitivity * 100,
+          // The slider tracks the drag locally. Persist only the final value.
+          write: (_, _) {},
+          onChangeEnd: (context, value) => context
+              .read<SettingsCubit>()
+              .changeScrollSensitivity(value / 100),
+        ),
+      ],
+    ),
+  },
+);
