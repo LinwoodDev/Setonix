@@ -203,6 +203,119 @@ void main() {
     },
   );
 
+  test('wrong-color drags and illegal moves explain the cause', () async {
+    final game = await ScriptGame.load(script, ids: [1]);
+    addTearDown(game.dispose);
+    String reply() => game.sent.whereType<MessageSent>().last.message;
+    final before = game.position;
+    game.sent.clear();
+    await game.event(
+      ObjectsMoved(
+        '',
+        [0],
+        const VectorDefinition(5, 2),
+        const VectorDefinition(5, 4),
+      ),
+      1,
+    );
+    expect(reply(), "It is White's turn.");
+    await game.command(1, '/move e3e4');
+    expect(reply(), 'There is no piece on e3.');
+    await game.command(1, '/move e2e5');
+    expect(reply(), 'That pawn cannot move to e5.');
+    await game.command(1, '/move a1a2');
+    expect(reply(), 'You already have a piece on a2.');
+    await game.command(1, '/move e2e2');
+    expect(reply(), 'Choose a different square.');
+    await game.command(1, '/move e2e4q');
+    expect(reply(), 'Only a pawn reaching the last rank can promote.');
+    expect(game.position, before);
+    expect(game.sent, everyElement(isA<MessageSent>()));
+    await game.command(1, '/move e2e4');
+    await game.command(1, '/move e4e5');
+    expect(reply(), "It is Black's turn.");
+    expect(game.board['e4'], 'wp');
+  });
+
+  test(
+    'a king cannot take the pawn on d7 defended by the queen on d1',
+    () async {
+      final game = await ScriptGame.load(script, ids: [1]);
+      addTearDown(game.dispose);
+      for (final move in 'd2d4 e7e5 d4e5 d7d6 e5d6 c7c6 e2e4 c6c5 d6d7'.split(
+        ' ',
+      )) {
+        await game.command(1, '/move $move');
+      }
+      expect(
+        game.state.data.getNote('Chess'),
+        contains('Black to move — check!'),
+      );
+      await game.event(
+        ObjectsMoved(
+          '',
+          [0],
+          const VectorDefinition(5, 1),
+          const VectorDefinition(4, 2),
+        ),
+        1,
+      );
+      expect(game.board['e8'], 'bk');
+      expect(game.board['d7'], 'wp');
+      expect(
+        game.sent.whereType<MessageSent>().last.message,
+        "White's queen on d1 attacks d7.",
+      );
+      await game.command(1, '/move d8d7');
+      expect(game.board['d7'], 'bq');
+      expect(game.position['turn'], 'w');
+    },
+  );
+
+  test('moving a pinned piece warns about exposing the king', () async {
+    final game = await ScriptGame.load(
+      script,
+      saved: matchPosition({'a8': 'bk', 'e8': 'br', 'e2': 'wr', 'e1': 'wk'}),
+    );
+    addTearDown(game.dispose);
+    final before = game.position;
+    await game.command(1, '/move e2d2');
+    expect(
+      game.sent.whereType<MessageSent>().last.message,
+      'That move would leave your king in check.',
+    );
+    expect(game.position, before);
+    await game.command(1, '/move e2e3');
+    expect(game.board['e3'], 'wr');
+  });
+
+  test(
+    'loading chess only repairs squares that differ from the match',
+    () async {
+      final game = await ScriptGame.load(script);
+      addTearDown(game.dispose);
+      expect(game.sent.whereType<ObjectsChanged>(), hasLength(32));
+      await game.command(1, '/move e2e4');
+      final restored = await ScriptGame.load(
+        script,
+        saved: game.stored,
+        initial: game.state,
+      );
+      addTearDown(restored.dispose);
+      expect(restored.sent.whereType<ObjectsChanged>(), isEmpty);
+
+      final reset = await ScriptGame.load(script, initial: game.state);
+      addTearDown(reset.dispose);
+      expect(
+        reset.sent.whereType<ObjectsChanged>().map((e) => e.cell.position),
+        unorderedEquals([
+          const VectorDefinition(5, 7),
+          const VectorDefinition(5, 5),
+        ]),
+      );
+    },
+  );
+
   test('queued board updates never become the source of chess state', () async {
     final game = await ScriptGame.load(script, queued: true);
     addTearDown(game.dispose);

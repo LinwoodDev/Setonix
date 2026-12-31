@@ -200,6 +200,20 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
       _subscriptions.addAll([
         base.clientConnect.listen((event) => _onJoin(event, connectedState)),
         base.clientDisconnect.listen((event) => _onLeft(event, connectedState)),
+        connectedState.userManager.changes.listen((_) {
+          // A connected socket may still be waiting for authentication.
+          final players = [
+            const PlayerInfo(id: kAuthorityChannel),
+            for (final id in base.clientConnections)
+              if (connectedState.userManager.getUser(id) case final user?)
+                PlayerInfo(id: id, name: user.name),
+          ];
+          final update = ServerStateUpdated(ServerState(players: players));
+          _eventController.add(update);
+          for (final player in players.skip(1)) {
+            pipe.sendMessage(update, player.id);
+          }
+        }),
         transformer.read.listen((p) => _onClientEvent(p.data, p.channel)),
       ]);
     }
@@ -243,6 +257,7 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
     }
     if (emit && !isClosed) {
       if (state is MultiplayerConnectedState && state.isServer) {
+        _eventController.add(const ServerStateUpdated(ServerState()));
         this.emit(MultiplayerDisabledState());
       } else if (state is MultiplayerConnectedState ||
           state is MultiplayerConnectingState) {
@@ -468,10 +483,8 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
   ) {
     _initController.add(event);
     final challengeManager = connectedState.challengeManager;
-    if (challengeManager == null) {
-      connectedState.userManager.addUser(event.$1);
-      return;
-    }
+    // The world registers guests when processing their join event.
+    if (challengeManager == null) return;
     _authenticationTimers[event.$1] = Timer(challengeManager.ttl, () {
       if (connectedState.userManager.getUser(event.$1) != null) {
         return;

@@ -13,6 +13,7 @@ import 'package:setonix/bloc/multiplayer.dart';
 import 'package:setonix_api/setonix_api.dart';
 import 'package:setonix_plugin/setonix_plugin.dart';
 
+// Keep the entry point used by callbacks registered before a hot reload.
 ServerProcessed _compute(
   (ServerWorldEvent, WorldState, List<SignatureMetadata>) m,
 ) => processServerEvent(m.$1, m.$2, signature: m.$3);
@@ -77,6 +78,7 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
   late final PluginSystem pluginSystem;
   late final Map<String, String> _scriptStates;
   Future<void>? _saveFuture;
+  Timer? _autosave;
   // Null means there is no pending write.
   bool? _pendingScriptCollection;
   bool _collectingScriptState = false;
@@ -133,7 +135,7 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
         ),
       );
     });
-    on<ServerWorldEvent>((event, emit) async {
+    on<ServerWorldEvent>((event, emit) {
       try {
         if (event is AuthenticatedRequested) {
           final multiplayerState = state.multiplayer.state;
@@ -142,18 +144,16 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
               : null;
           requireAuthenticationOrigin(event, expected);
         }
-        final signature = state.assetManager.createSignature();
         final world = state.world;
-        final processed =
-            await compute<
-              (ServerWorldEvent, WorldState, List<SignatureMetadata>),
-              ServerProcessed
-            >(_compute, (event, world, signature.values.toList()));
+        final signature = event is WorldInitialized
+            ? state.assetManager.createSignature().values.toList()
+            : const <SignatureMetadata>[];
+        final processed = _compute((event, world, signature));
         final newWorld = processed.state;
         processed.responses.forEach(process);
         if (newWorld == null) return;
         emit(state.copyWith(world: newWorld));
-        return await save();
+        if (newWorld.needsSaveSince(world)) _scheduleSave();
       } on FatalServerEventError catch (e) {
         state.multiplayer.raiseError(e);
       } finally {
@@ -220,13 +220,26 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
   }
 
   void _setScriptState(String plugin, String scriptState) {
+    if (_scriptStates[plugin] == scriptState) return;
     _scriptStates[plugin] = scriptState;
-    if (!_collectingScriptState) {
+    if (!_collectingScriptState) _scheduleSave(collectScriptState: false);
+  }
+
+  // One action can change several cells, the notes and script storage.
+  // Batch those changes without holding up input or postponing saves indefinitely.
+  void _scheduleSave({bool collectScriptState = true}) {
+    if (state.name == null) return;
+    _pendingScriptCollection =
+        collectScriptState || _pendingScriptCollection == true;
+    if (_saveFuture != null) return;
+    _autosave ??= Timer(const Duration(milliseconds: 100), () {
       unawaited(save(collectScriptState: false).catchError(addError));
-    }
+    });
   }
 
   Future<void> save({bool collectScriptState = true}) {
+    _autosave?.cancel();
+    _autosave = null;
     _pendingScriptCollection =
         collectScriptState || _pendingScriptCollection == true;
     return _saveFuture ??= Future<void>.microtask(_savePending);
@@ -412,7 +425,7 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
     await _activeRequest;
     await save();
     await pluginSystem.closeAll();
+    await super.close();
     await save(collectScriptState: false);
-    return super.close();
   }
 }

@@ -7,6 +7,9 @@
 * Let taps pass through chat previews and close chat first when pressing Back
 * Scroll through the full chat history with player names and timestamps
 * Highlight game updates and show unread counts on the chat button
+* Open the player list without leaving the board
+* Explain why a chess move is illegal
+* Speed up taps and save in the background during play
 * Fix a Windows crash when closing the app
 
 Read more here: https://linwood.dev/setonix/0.9.4

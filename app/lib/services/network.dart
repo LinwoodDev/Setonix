@@ -22,13 +22,16 @@ class NetworkService {
 
   NetworkService(this.settingsCubit);
 
-  Future<void> init() async {
+  Future<void> init({RawDatagramSocket? discoverySocket}) async {
     if (!kIsWeb) {
       try {
-        _server = (await RawDatagramSocket.bind(
-          InternetAddress.anyIPv4,
-          kBroadcastPort,
-        ))..broadcastEnabled = true;
+        _server =
+            discoverySocket ??
+            await RawDatagramSocket.bind(
+              InternetAddress.anyIPv4,
+              kBroadcastPort,
+            );
+        _server!.broadcastEnabled = true;
       } catch (_) {}
     }
     _discoverySubscription = _fetchServers().listen((event) {

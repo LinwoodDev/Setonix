@@ -8,7 +8,7 @@ local ScoreNote = "Blackjack"
 local MaxScore = 21
 local HandWidth = 6
 local Round
-local ActionLock = {}
+local ActionLock = {busy = false}
 local Departed = {}
 local TableRef
 local DeckCell

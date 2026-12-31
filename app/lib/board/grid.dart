@@ -15,7 +15,6 @@ class BoardGrid extends PositionComponent
   final Vector2 cellSize;
   static const _padding = 3.0;
   Rect? _lastViewport;
-  bool _forceUpdate = false;
   late final GameBoardBackground _background;
 
   BoardGrid({required this.cellSize});
@@ -34,7 +33,6 @@ class BoardGrid extends PositionComponent
 
   @override
   void onNewState(ClientWorldState state) {
-    _forceUpdate = true;
     _lastViewport = null;
   }
 
@@ -51,18 +49,9 @@ class BoardGrid extends PositionComponent
     return bounds == null ? padded : padded.intersect(bounds);
   }
 
-  bool shouldReset() {
-    // Check if the viewport is different by one pixel
-    final Rect viewport = this.viewport;
-    final Rect lastViewport = _lastViewport ?? Rect.zero;
-    final bool shouldReset = viewport != lastViewport;
-    return shouldReset || _forceUpdate;
-  }
-
   void _updateGrid() {
-    if (!shouldReset()) return;
-    _forceUpdate = false;
     final viewport = this.viewport;
+    if (viewport == _lastViewport) return;
     final currentSize = cellSize;
     _background.position.setValues(viewport.left, viewport.top);
     _background.size.setValues(viewport.width, viewport.height);
@@ -74,7 +63,6 @@ class BoardGrid extends PositionComponent
         return !bounds.overlaps(viewport);
       }),
     );
-    final last = _lastViewport ?? Rect.zero;
     final existingPositions = children
         .whereType<GameCell>()
         .map((e) => e.position)
@@ -96,23 +84,12 @@ class BoardGrid extends PositionComponent
       }
     }
 
-    // Add components that are in the viewport
-    // Top and bottom
+    // Stay within the new viewport even when jumping to a distant waypoint
+    // or invalidating the grid while far from the origin.
     for (var x = viewport.left; x < viewport.right; x += currentSize.x) {
-      for (var y = viewport.top; y < last.top; y += currentSize.y) {
-        tryAddCell(Vector2(x, y));
-      }
-      for (var y = last.bottom; y < viewport.bottom; y += currentSize.y) {
-        tryAddCell(Vector2(x, y));
-      }
-    }
-    // Left and right
-    for (var y = last.top; y < last.bottom; y += currentSize.y) {
-      for (var x = viewport.left; x < last.left; x += currentSize.x) {
-        tryAddCell(Vector2(x, y));
-      }
-      for (var x = last.right; x < viewport.right; x += currentSize.x) {
-        tryAddCell(Vector2(x, y));
+      for (var y = viewport.top; y < viewport.bottom; y += currentSize.y) {
+        final position = Vector2(x, y);
+        if (!existingPositions.contains(position)) tryAddCell(position);
       }
     }
 

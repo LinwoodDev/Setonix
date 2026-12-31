@@ -31,7 +31,6 @@ class GameCell extends PositionComponent
         HasGameReference<BoardGame>,
         HoverCallbacks,
         TapCallbacks,
-        DoubleTapCallbacks,
         SecondaryTapCallbacks,
         DetailsTapCallbacks,
         CollisionCallbacks,
@@ -42,6 +41,7 @@ class GameCell extends PositionComponent
   late final BoardGrid grid;
   List<Effect>? _effects;
   bool _rendering = false;
+  bool _needsRefresh = true;
 
   GameCell({super.size, super.position});
 
@@ -58,7 +58,8 @@ class GameCell extends PositionComponent
       _selectionComponent.addAll(effects);
       _effects = null;
     }
-    if (isMounted && !_rendering) {
+    if (_needsRefresh && isMounted && !_rendering) {
+      _needsRefresh = false;
       unawaited(_refreshTop());
     }
   }
@@ -138,10 +139,16 @@ class GameCell extends PositionComponent
   @override
   bool listenWhen(ClientWorldState previousState, ClientWorldState newState) {
     final definition = toDefinition();
+    final cell = newState.table.cells[definition];
     return previousState.isCellSelected(definition) !=
             newState.isCellSelected(definition) ||
-        previousState.table.cells[definition] !=
-            newState.table.cells[definition] ||
+        previousState.tableName != newState.tableName ||
+        previousState.table.cells[definition] != cell ||
+        // A merged stack's span also depends on the neighboring cells.
+        (cell?.merge is LayoutCellMergeStrategy &&
+            !identical(previousState.table, newState.table)) ||
+        previousState.id != newState.id ||
+        previousState.info.teams != newState.info.teams ||
         previousState.teamMembers != newState.teamMembers ||
         previousState.colorScheme != newState.colorScheme ||
         previousState.showWaypoints != newState.showWaypoints;
@@ -200,12 +207,11 @@ class GameCell extends PositionComponent
   }
 
   @override
-  void onTapUp(TapUpEvent event) {
-    if (game.isMultiTouchGesture) return;
+  void onPrimaryTap() {
     if (isSelected) {
       bloc.process(HandChanged.hide());
     } else {
-      bloc.process(CellSwitched(isSelected ? null : toDefinition()));
+      bloc.process(CellSwitched(toDefinition()));
     }
   }
 
@@ -217,6 +223,7 @@ class GameCell extends PositionComponent
 
   @override
   void onInitialState(ClientWorldState state) {
+    _needsRefresh = true;
     if (state.selectedCell != toDefinition()) _selectionComponent.opacity = 0;
     _buildWaypointComponent(state);
   }
@@ -242,6 +249,7 @@ class GameCell extends PositionComponent
 
   @override
   void onNewState(ClientWorldState state) {
+    _needsRefresh = true;
     final selected = state.isCellSelected(toDefinition());
     final color = isClaimed(state)
         ? isAllowed(state)
@@ -290,7 +298,7 @@ class GameCell extends PositionComponent
     final tile = cell?.tiles.lastOrNull;
 
     if (strategy is MergedCellStrategy) {
-      if (_currentVisible) {
+      if (!size.isZero()) {
         _currentVisible = false;
         size = Vector2.zero();
         _selectionComponent.size = Vector2.zero();
@@ -323,7 +331,6 @@ class GameCell extends PositionComponent
         priority = 100;
       }
     } else {
-      _currentVisible = true;
       if (size != grid.cellSize) {
         size = grid.cellSize;
         _selectionComponent.size = size;

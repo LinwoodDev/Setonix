@@ -114,6 +114,15 @@ final class WorldState with WorldStateMappable {
   SetonixData save() =>
       data.setTable(table, tableName).setInfo(info).setMetadata(metadata);
 
+  // Only the inputs to save() are persisted. Chat, toolbar and presence
+  // updates retain these immutable values and don't need a new archive.
+  bool needsSaveSince(WorldState previous) =>
+      !identical(data, previous.data) ||
+      !identical(table, previous.table) ||
+      tableName != previous.tableName ||
+      !identical(info, previous.info) ||
+      !identical(metadata, previous.metadata);
+
   GameTable? getTable(String name) =>
       name == tableName ? table : data.getTable(name);
   GameTable getTableOrDefault(String name) =>

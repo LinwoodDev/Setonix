@@ -21,6 +21,7 @@ import 'package:setonix/pages/game/drawer.dart';
 import 'package:setonix/pages/game/error.dart';
 import 'package:setonix/pages/game/filter.dart';
 import 'package:setonix/pages/game/multiplayer/dialog.dart';
+import 'package:setonix/pages/game/multiplayer/players.dart';
 import 'package:setonix/pages/game/notes.dart';
 import 'package:setonix/pages/game/note_content.dart';
 import 'package:setonix/pages/game/notes_panel.dart';
@@ -53,6 +54,8 @@ class GamePage extends StatefulWidget {
 
 typedef Blocs = (MultiplayerCubit, WorldBloc);
 
+enum _GamePanel { chat, players }
+
 class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   static final _windowCloseListeners = <_GamePageState>{};
   Window? _window;
@@ -64,7 +67,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   Future<bool>? _exitFuture;
   bool _leaving = false;
   bool _windowCloseRequested = false;
-  bool _chatOpen = false;
+  _GamePanel? _panel;
   bool _notesOpen = true;
   BoardGame? _game;
   final ContextMenuController _contextMenuController = ContextMenuController();
@@ -211,8 +214,15 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
 
   void _toggleNotes() => setState(() => _notesOpen = !_notesOpen);
 
-  void _toggleChat() {
-    setState(() => _chatOpen = !_chatOpen);
+  void _togglePanel(_GamePanel panel) {
+    setState(() => _panel = _panel == panel ? null : panel);
+    if (_panel != _GamePanel.chat) _focusNode.requestFocus();
+  }
+
+  bool _closePanel() {
+    if (_panel == null) return false;
+    _togglePanel(_panel!);
+    return true;
   }
 
   void _showGameMenu(BuildContext context, BoardGame game) {
@@ -351,10 +361,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
     canPop: false,
     onPopInvokedWithResult: (didPop, result) {
       if (didPop) return;
-      if (_chatOpen) {
-        _toggleChat();
-        return;
-      }
+      if (_closePanel()) return;
       unawaited(_leaveGame(back: true, result: result));
     },
     child: AbsorbPointer(absorbing: _leaving, child: child),
@@ -430,8 +437,10 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                   bloc: context.read<WorldBloc>(),
                   settingsCubit: context.read<SettingsCubit>(),
                   contextMenuController: _contextMenuController,
-                  onEscape: () => _showGameMenu(context, game),
-                  onChat: _toggleChat,
+                  onEscape: () {
+                    if (!_closePanel()) _showGameMenu(context, game);
+                  },
+                  onChat: () => _togglePanel(_GamePanel.chat),
                 );
                 return _handleBack(
                   child: Scaffold(
@@ -483,9 +492,13 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                           },
                         ),
                         IconButton(
-                          onPressed: () => _openMultiplayer(context),
+                          onPressed: () => _togglePanel(_GamePanel.players),
+                          isSelected: _panel == _GamePanel.players,
                           tooltip: AppLocalizations.of(context).players,
                           icon: const PhosphorIcon(PhosphorIconsLight.users),
+                          selectedIcon: const PhosphorIcon(
+                            PhosphorIconsFill.users,
+                          ),
                         ),
                         IconButton(
                           onPressed: _toggleNotes,
@@ -496,7 +509,10 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                             PhosphorIconsFill.file,
                           ),
                         ),
-                        GameChatButton(open: _chatOpen, onPressed: _toggleChat),
+                        GameChatButton(
+                          open: _panel == _GamePanel.chat,
+                          onPressed: () => _togglePanel(_GamePanel.chat),
+                        ),
                       ],
                     ),
                     body: BlocBuilder<WorldBloc, ClientWorldState>(
@@ -640,11 +656,9 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                                     if (state.world.gameState !=
                                         GameState.configuration)
                                       GameChatOverlay(
-                                        open: _chatOpen,
+                                        open: _panel == _GamePanel.chat,
                                         handVisible: state.showHand,
-                                        onClose: () {
-                                          if (_chatOpen) _toggleChat();
-                                        },
+                                        onClose: _closePanel,
                                       ),
                                     if (showPluginSystemNote)
                                       Positioned(
@@ -758,6 +772,14 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                                       setState(() => _notesOpen = false),
                                   onManage: () => _openNotes(context),
                                 ),
+                              ),
+                            if (_panel == _GamePanel.players)
+                              GamePlayersOverlay(
+                                onClose: _closePanel,
+                                onMultiplayer: () {
+                                  _closePanel();
+                                  _openMultiplayer(context);
+                                },
                               ),
                           ],
                         );

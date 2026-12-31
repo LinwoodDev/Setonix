@@ -145,7 +145,6 @@ abstract class HandItem<T> extends PositionComponent
         TapCallbacks,
         HoverCallbacks,
         LongDragCallbacks,
-        DoubleTapCallbacks,
         SecondaryTapCallbacks,
         DetailsTapCallbacks,
         FlameBlocListenable<WorldBloc, ClientWorldState> {

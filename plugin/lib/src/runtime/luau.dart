@@ -51,7 +51,7 @@ class LuauPlugin implements rust.RustPlugin {
         jsonDecode(fields[rust.StateFieldAccess.tableName]!) as String?;
     final tables = Map.fromEntries(
       await Future.wait(
-        <String?>{null, current, ...names}.map((name) async {
+        <String?>{current, ...names}.map((name) async {
           final value = await _callbacks.tableAccess(name);
           jsonDecode(value);
           return MapEntry(name, value);
@@ -67,7 +67,8 @@ class LuauPlugin implements rust.RustPlugin {
         for (final entry in tables.entries)
           if (entry.key != null) entry.key!: entry.value,
       },
-      currentTable: tables[null]!,
+      // Reuse the live table instead of decoding the default table from disk.
+      currentTable: tables[current]!,
       storage: storage,
     );
   }

@@ -21,7 +21,7 @@ class DeckDefinitionHandItem extends HandItem<PackItem<DeckDefinition>> {
       getLabel(state).containsIgnoreCase(term);
 
   @override
-  void onTapUp(event) {
+  void onPrimaryTap() {
     bloc.process(HandChanged(deck: item.location));
   }
 

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:isolate';
 
 import 'package:bloc/bloc.dart';
 import 'package:bloc_concurrency/bloc_concurrency.dart';
@@ -8,16 +7,6 @@ import 'package:consoler/consoler.dart';
 import 'package:dart_leap/helpers.dart';
 import 'package:path/path.dart' as p;
 import 'package:setonix_server/setonix_server.dart';
-
-Future<ServerProcessed> _computeEvent(
-  ServerWorldEvent event,
-  WorldState state, {
-  required List<SignatureMetadata> signature,
-}) {
-  return Isolate.run(
-    () => processServerEvent(event, state, signature: signature),
-  );
-}
 
 const scriptSuffix = '.lua';
 
@@ -60,11 +49,13 @@ class WorldBloc extends Bloc<PlayableWorldEvent, WorldState>
     _scriptStates = Map.from(state.data.getScriptStates());
     _pluginSystem = PluginSystem(server: this);
     on<ServerWorldEvent>((event, emit) async {
-      final signature = assetManager.createSignature();
-      final processed = await _computeEvent(
+      final previous = state;
+      final processed = processServerEvent(
         event,
-        state,
-        signature: signature.values.toList(),
+        previous,
+        signature: event is WorldInitialized
+            ? assetManager.createSignature().values.toList()
+            : const [],
       );
       final newState = processed.state;
       processed.responses.forEach(process);
@@ -77,7 +68,7 @@ class WorldBloc extends Bloc<PlayableWorldEvent, WorldState>
       }
       if (newState == null) return;
       emit(newState);
-      await _saveAutomatically();
+      if (newState.needsSaveSince(previous)) unawaited(_saveAutomatically());
     }, transformer: sequential());
   }
 

@@ -25,8 +25,9 @@ class ScriptGame implements PluginServerInterface, ServerInterface {
     Map<String, dynamic>? saved,
     List<int>? ids,
     bool queued = false,
+    WorldState? initial,
   }) async {
-    final game = ScriptGame(ids: ids, queued: queued);
+    final game = ScriptGame(ids: ids, queued: queued, initial: initial);
     if (saved != null) game.states['test'] = jsonEncode(saved);
     game.plugin = await RustSetonixPlugin.build(
       (callback) => LuauPlugin(code: code, callback: callback),

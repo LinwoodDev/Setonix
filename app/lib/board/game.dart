@@ -18,6 +18,7 @@ import 'package:setonix/board/grid.dart';
 import 'package:setonix/board/camera_bounds.dart';
 import 'package:setonix/board/hand/view.dart';
 import 'package:setonix/board/ui_image.dart';
+import 'package:setonix/helpers/secondary.dart';
 import 'package:setonix/helpers/vector.dart';
 import 'package:setonix_api/setonix_api.dart';
 
@@ -36,6 +37,7 @@ class BoardGame extends FlameGame
   late final BoardGrid grid;
   final WorldBloc bloc;
   final SettingsCubit settingsCubit;
+  final detailsTaps = DetailsTapTracker();
 
   static const _minZoom = 0.4;
   static const _maxZoom = 2.0;
@@ -58,7 +60,6 @@ class BoardGame extends FlameGame
 
   @override
   FutureOr<void> onLoad() async {
-    add(ScreenHitbox());
     FlameBlocProvider provider =
         FlameBlocProvider<WorldBloc, ClientWorldState>.value(value: bloc);
     provider = provider;

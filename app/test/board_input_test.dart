@@ -8,11 +8,13 @@ import 'package:setonix/bloc/multiplayer.dart';
 import 'package:setonix/bloc/settings.dart';
 import 'package:setonix/bloc/world/bloc.dart';
 import 'package:setonix/bloc/world/local.dart';
+import 'package:setonix/board/cell.dart';
 import 'package:setonix/board/game.dart';
 import 'package:setonix/board/hand/item.dart';
 import 'package:setonix/board/hand/view.dart';
 import 'package:setonix/services/file_system.dart';
 import 'package:setonix/services/network.dart';
+import 'package:setonix/src/generated/i18n/app_localizations.dart';
 import 'package:setonix_api/setonix_api.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -44,6 +46,7 @@ Future<BoardGame> _openBoard(WidgetTester tester, {GameTable? table}) async {
   });
   await tester.pumpWidget(
     MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
       home: Stack(
         children: [
           Positioned(
@@ -205,6 +208,21 @@ void main() {
     expect(board.settingsCubit.state.zoom, 1);
   });
 
+  testWidgets('a distant camera jump only loads cells in the viewport', (
+    tester,
+  ) async {
+    final board = await _openBoard(tester);
+    board.camera.viewfinder.position.setValues(128 * 40, -128 * 35);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    final visible = board.grid.viewport;
+    final cells = board.grid.children.whereType<GameCell>();
+    expect(cells, isNotEmpty);
+    expect(cells.every((cell) => cell.toRect().overlaps(visible)), isTrue);
+    expect(cells.length, (visible.width / 128) * (visible.height / 128));
+  });
+
   const source = VectorDefinition(1, 1);
   const target = VectorDefinition(2, 1);
   final die = GameObject(ItemLocation('core', 'd6'), variation: '6');
@@ -220,6 +238,33 @@ void main() {
   );
 
   for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
+    testWidgets(
+      'a ${kind.name} tap selects immediately and keeps context menus',
+      (tester) async {
+        final board = await openWithDie(tester);
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.tapAt(start, kind: kind);
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(board.bloc.state.selectedCell, source);
+        expect(board.bloc.state.showHand, isTrue);
+        expect(board.contextMenuController.isShown, isFalse);
+
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.tapAt(
+          start,
+          kind: kind,
+          buttons: kind == PointerDeviceKind.mouse
+              ? kSecondaryButton
+              : kPrimaryButton,
+        );
+        await tester.pump();
+        expect(board.contextMenuController.isShown, isTrue);
+        expect(board.bloc.state.selectedCell, source);
+        board.contextMenuController.remove();
+        await tester.pump(kDoubleTapMinTime);
+      },
+    );
+
     testWidgets('a single piece drags directly with ${kind.name}', (
       tester,
     ) async {
@@ -259,6 +304,42 @@ void main() {
       expect(board.bloc.state.showHand, isFalse);
     });
   }
+
+  testWidgets('double clicking with the mouse never opens a context menu', (
+    tester,
+  ) async {
+    final board = await _openBoard(tester);
+    await tester.tapAt(start, kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(board.bloc.state.showHand, isTrue);
+    await tester.tapAt(start, kind: PointerDeviceKind.mouse);
+    await tester.pump(kDoubleTapMinTime);
+    expect(board.bloc.state.showHand, isFalse);
+    expect(board.contextMenuController.isShown, isFalse);
+  });
+
+  testWidgets('rapid touches on neighboring cells remain separate taps', (
+    tester,
+  ) async {
+    final board = await _openBoard(tester);
+    final left = _boardOrigin + const Offset(245, 192);
+    final right = _boardOrigin + const Offset(267, 192);
+    for (final (point, cell) in [
+      (left, source),
+      (right, target),
+      (left, source),
+    ]) {
+      await tester.tapAt(point);
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(board.bloc.state.selectedCell, cell);
+      expect(board.contextMenuController.isShown, isFalse);
+    }
+    await tester.pump(kDoubleTapTimeout);
+    await tester.tapAt(left);
+    await tester.pump(kDoubleTapMinTime);
+    expect(board.bloc.state.showHand, isFalse);
+    expect(board.contextMenuController.isShown, isFalse);
+  });
 
   testWidgets('a second finger switches a piece drag to a two-finger pan', (
     tester,
@@ -304,6 +385,26 @@ void main() {
     expect(board.bloc.state.showHand, isTrue);
     return hand;
   }
+
+  testWidgets('double tapping a hand item still opens its menu', (
+    tester,
+  ) async {
+    final board = await openWithDie(tester);
+    final hand = await openHand(tester, board, PointerDeviceKind.touch);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+    final item = hand.children.whereType<HandItem>().single;
+    final point = _boardOrigin + item.absoluteCenter.toOffset();
+    await tester.tapAt(point);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(board.contextMenuController.isShown, isFalse);
+    await tester.tapAt(point);
+    await tester.pump();
+    expect(board.contextMenuController.isShown, isTrue);
+    board.contextMenuController.remove();
+    await tester.pump(kDoubleTapMinTime);
+  });
 
   testWidgets(
     'a single item stays open across slow frames and unrelated world updates',

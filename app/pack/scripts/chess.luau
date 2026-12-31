@@ -10,14 +10,16 @@ local KnightSteps = {{1, 2}, {2, 1}, {2, -1}, {1, -2}, {-1, -2}, {-2, -1}, {-2, 
 local Directions = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}
 
 local function other(color) return color == "w" and "b" or "w" end
-local function square(x, y)
+local function square(x: number, y: number)
   if type(x) ~= "number" or type(y) ~= "number" or x % 1 ~= 0 or y % 1 ~= 0 then return nil end
   if x < 1 or x > 8 or y < 1 or y > 8 then return nil end
   return string.sub(Files, x, x) .. tostring(9 - y)
 end
 local function coordinates(s)
   if type(s) ~= "string" or not string.match(s, "^[a-h][1-8]$") then return nil end
-  return string.find(Files, string.sub(s, 1, 1), 1, true), 9 - tonumber(string.sub(s, 2, 2))
+  local rank = tonumber(string.sub(s, 2, 2))
+  if not rank then return nil end
+  return string.find(Files, string.sub(s, 1, 1), 1, true), 9 - rank
 end
 local function pieceAt(position, x, y)
   local s = square(x, y)
@@ -38,10 +40,12 @@ end
 function Chess.attacked(position, target, color)
   local x, y = coordinates(target)
   local step = color == "w" and -1 or 1
-  if pieceAt(position, x - 1, y - step) == color .. "p"
-    or pieceAt(position, x + 1, y - step) == color .. "p" then return true end
+  for _, dx in ipairs({-1, 1}) do
+    if pieceAt(position, x + dx, y - step) == color .. "p" then return true, square(x + dx, y - step) end
+  end
   for _, delta in ipairs(KnightSteps) do
-    if pieceAt(position, x + delta[1], y + delta[2]) == color .. "n" then return true end
+    local nx, ny = x + delta[1], y + delta[2]
+    if pieceAt(position, nx, ny) == color .. "n" then return true, square(nx, ny) end
   end
   for index, delta in ipairs(Directions) do
     for distance = 1, 7 do
@@ -52,7 +56,7 @@ function Chess.attacked(position, target, color)
         if string.sub(piece, 1, 1) == color then
           local kind = string.sub(piece, 2)
           if kind == "q" or (index <= 4 and kind == "r") or (index > 4 and kind == "b")
-            or (distance == 1 and kind == "k") then return true end
+            or (distance == 1 and kind == "k") then return true, square(nx, ny) end
         end
         break
       end
@@ -100,7 +104,9 @@ function Chess.apply(position, move)
   return next
 end
 
-function Chess.moves(position)
+-- Keep movement rules separate from the final king-safety test so a rejected
+-- move can explain which failed, without testing every other piece first.
+local function candidateMoves(position, origin)
   local candidates = {}
   local function add(from, to, enPassant)
     if to == nil then return end
@@ -116,6 +122,7 @@ function Chess.moves(position)
     end
   end
   for from, piece in pairs(position.board) do
+    if origin and from ~= origin then continue end
     if string.sub(piece, 1, 1) ~= position.turn then continue end
     local kind = string.sub(piece, 2)
     local x, y = coordinates(from)
@@ -129,7 +136,7 @@ function Chess.moves(position)
       end
       for _, dx in ipairs({-1, 1}) do
         local to = square(x + dx, y + step)
-        local target = to and position.board[to]
+        local target: string? = to and position.board[to]
         if target and string.sub(target, 1, 1) ~= position.turn then add(from, to) end
         if to and to == position.ep and not target and pieceAt(position, x + dx, y) == other(position.turn) .. "p" then
           add(from, to, true)
@@ -166,16 +173,27 @@ function Chess.moves(position)
       end
     end
   end
+  return candidates
+end
+
+function Chess.moves(position, firstOnly)
   local legal = {}
-  for _, move in ipairs(candidates) do
-    if not Chess.check(Chess.apply(position, move), position.turn) then table.insert(legal, move) end
+  for _, move in ipairs(candidateMoves(position)) do
+    if not Chess.check(Chess.apply(position, move), position.turn) then
+      table.insert(legal, move)
+      if firstOnly then break end
+    end
   end
   return legal
 end
 
-function Chess.find(position, from, to, promotion)
-  for _, move in ipairs(Chess.moves(position)) do
-    if move.from == from and move.to == to and move.promotion == promotion then return move end
+function Chess.find(position, from, to, promotion, allowPending)
+  for _, move in ipairs(candidateMoves(position, from)) do
+    if move.from == from and move.to == to and (move.promotion == promotion or (allowPending and not promotion)) then
+      local unsafe, attacker = Chess.check(Chess.apply(position, move), position.turn)
+      if unsafe then return nil, true, attacker end
+      return move
+    end
   end
   return nil
 end
@@ -185,7 +203,15 @@ function Chess.key(position)
   -- En passant only distinguishes repetitions when a legal capture exists.
   local ep = "-"
   if position.ep then
-    for _, move in ipairs(Chess.moves(position)) do if move.enPassant then ep = position.ep; break end end
+    local x, y = coordinates(position.ep)
+    local row = y + (position.turn == "w" and 1 or -1)
+    for _, dx in ipairs({-1, 1}) do
+      local from = square(x + dx, row)
+      if from and position.board[from] == position.turn .. "p" and Chess.find(position, from, position.ep) then
+        ep = position.ep
+        break
+      end
+    end
   end
   table.insert(parts, ep)
   for y = 1, 8 do for x = 1, 8 do table.insert(parts, pieceAt(position, x, y) or "--") end end
@@ -242,7 +268,7 @@ local Match
 local TableRef
 local Rendered = {}
 local Departed = {}
-local ActionLock = {}
+local ActionLock = {busy = false}
 local refresh
 local function colorName(color) return color == "w" and "White" or "Black" end
 local function online(excluded)
@@ -256,7 +282,16 @@ local function owns(id, color) return Match.seats[color] == id end
 local function participant(id) return owns(id, "w") or owns(id, "b") end
 local function reply(id, message) Setonix.player(id):sendMessage(message) end
 local function save() Setonix.storage.set(StorageKey, Match) end
-local function render()
+local function matchesCell(cell, objects)
+  local current = cell and cell.objects or {}
+  if #current ~= #objects then return false end
+  if #current == 0 then return true end
+  local object = current[1]
+  local asset = object.asset
+  if type(asset) == "table" then asset = asset.namespace .. ":" .. asset.id end
+  return not object.hidden and asset == objects[1].asset and object.variation == objects[1].variation
+end
+local function render(initialCells)
   for y = 1, 8 do for x = 1, 8 do
     local s = square(x, y)
     local piece = Match.position.board[s]
@@ -265,7 +300,8 @@ local function render()
       if piece then table.insert(objects, Setonix.object(Setonix.namespace() .. ":chess_" .. (string.sub(piece, 1, 1) == "w" and "white" or "black"), {
         variation = Names[string.sub(piece, 2)],
       })) end
-      TableRef:cell(x, y):setObjects(objects)
+      local cell = TableRef:cell(x, y)
+      if not initialCells or not matchesCell(initialCells[cell:key()], objects) then cell:setObjects(objects) end
       Rendered[s] = piece or false
     end
   end end
@@ -277,7 +313,7 @@ local function finish(result)
 end
 local function adjudicate()
   local position = Match.position
-  local moves = Chess.moves(position)
+  local moves = Chess.moves(position, true)
   if #moves == 0 then
     finish(Chess.check(position, position.turn) and (colorName(other(position.turn)) .. " wins by checkmate.") or "Draw by stalemate.")
   elseif Chess.insufficient(position) then finish("Draw by insufficient material.")
@@ -286,21 +322,26 @@ local function adjudicate()
 end
 local function reconcile(excluded)
   local ids = online(excluded)
+  local changed = false
   -- The local host keeps White when a hot-seat game gains an opponent.
   if Match.hotseat and #ids > 1 then
+    changed = true
     Match.hotseat = false
     Match.seats.b = nil
   end
   for _, color in ipairs({"w", "b"}) do
     if Match.seats[color] ~= nil and not table.find(ids, Match.seats[color]) then
+      changed = true
       Match.votes[tostring(Match.seats[color])] = nil
       Match.seats[color] = nil
       if Match.offer == color then Match.offer = nil end
     end
   end
   if Match.hotseat and #ids > 0 and Match.seats.w == nil and Match.seats.b == nil then
+    changed = true
     Match.seats.w, Match.seats.b = ids[1], ids[1]
   end
+  return changed
 end
 local function canMove(id)
   if Match.phase ~= "playing" then reply(id, "The game has ended. Choose Rematch."); return false end
@@ -323,15 +364,28 @@ local function move(id, from, to, promotion)
   if not canMove(id) then return end
   if Match.pending then reply(id, "Choose a promotion piece before moving again."); return end
   if not coordinates(from) or not coordinates(to) then reply(id, "Use squares such as e2 and e4."); return end
-  for _, candidate in ipairs(Chess.moves(Match.position)) do
-    if candidate.from == from and candidate.to == to and (promotion == nil or candidate.promotion == promotion) then
-      if candidate.promotion and promotion == nil then
-        Match.pending = {from = from, to = to}
-      else commit(candidate) end
-      return
-    end
+  local position = Match.position
+  local piece, target = position.board[from], position.board[to]
+  if not piece then reply(id, "There is no piece on " .. from .. "."); return end
+  if string.sub(piece, 1, 1) ~= position.turn then reply(id, "It is " .. colorName(position.turn) .. "'s turn."); return end
+  if from == to then reply(id, "Choose a different square."); return end
+  if target and string.sub(target, 1, 1) == position.turn then reply(id, "You already have a piece on " .. to .. "."); return end
+  local kind = string.sub(piece, 2)
+  local canPromote = kind == "p" and string.match(to, "[18]$") ~= nil
+  if promotion and not canPromote then
+    reply(id, "Only a pawn reaching the last rank can promote."); return
   end
-  reply(id, "Illegal move. Your king must remain safe.")
+  local candidate, unsafe, attacker = Chess.find(position, from, to, promotion, true)
+  if kind == "k" and attacker then
+    local name = Names[string.sub(position.board[attacker], 2)]
+    reply(id, colorName(other(position.turn)) .. "'s " .. name .. " on " .. attacker .. " attacks " .. to .. ".")
+    return
+  end
+  if unsafe then reply(id, "That move would leave your king in check."); return end
+  if not candidate then reply(id, "That " .. Names[kind] .. " cannot move to " .. to .. "."); return end
+  if candidate.promotion and not promotion then Match.pending = {from = from, to = to}
+  else commit(candidate) end
+  return true
 end
 local function promote(id, kind)
   if not canMove(id) then return end
@@ -429,9 +483,9 @@ refresh = function(excluded)
 end
 local function action(handler)
   return Setonix.events.guard(function(event)
-    reconcile()
-    handler(event)
-    refresh()
+    local seatsChanged = reconcile()
+    -- Rejected moves only need a private reply, not a new note, toolbar and save.
+    if handler(event) ~= false or seatsChanged then refresh() end
   end, ActionLock)
 end
 local function parseMove(arguments)
@@ -462,7 +516,10 @@ for _, kind in ipairs(Promotions) do
   Setonix.events.action("chess_promote_" .. kind, action(function(event) promote(event.source, kind) end))
 end
 for name, handler in pairs({
-  move = function(event) local from, to, promotion = parseMove(event.arguments); move(event.source, from, to, promotion) end,
+  move = function(event)
+    local from, to, promotion = parseMove(event.arguments)
+    return move(event.source, from, to, promotion) or false
+  end,
   white = function(event) join(event.source, "w") end,
   black = function(event) join(event.source, "b") end,
   resign = function(event) resign(event.source) end,
@@ -479,9 +536,9 @@ for name, handler in pairs({
 }) do Setonix.commands.register(name, action(handler)) end
 Setonix.events.on("objects_moved", action(function(event)
   if event.table ~= Match.tableName or #event.objects ~= 1 or event.objects[1] ~= 0 then
-    reply(event.source, "Move one chess piece at a time."); return
+    reply(event.source, "Move one chess piece at a time."); return false
   end
-  move(event.source, square(event.from.x, event.from.y), square(event.to.x, event.to.y))
+  return move(event.source, square(event.from.x, event.from.y), square(event.to.x, event.to.y)) or false
 end))
 Setonix.events.block({
   "objects_spawned", "objects_removed", "cell_hide_changed", "object_index_changed",
@@ -546,5 +603,6 @@ TableRef:setBounds({x = 0, y = 0}, {x = 9, y = 9})
 local initialKey = Chess.key(Match.position)
 Match.repetitions[initialKey] = Match.repetitions[initialKey] or 1
 if Match.phase == "playing" then adjudicate() end
-render()
+-- The template and saved games usually already contain the right pieces.
+render(TableRef:cells())
 refresh()

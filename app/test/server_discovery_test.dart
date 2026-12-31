@@ -33,7 +33,12 @@ void main() {
       network.dispose();
       await settings.close();
     });
-    await network.init();
+    // Keep test announcements private even if Setonix is already running.
+    final receiver = await RawDatagramSocket.bind(
+      InternetAddress.loopbackIPv4,
+      0,
+    );
+    await network.init(discoverySocket: receiver);
 
     final first = LanGameServer(address: '127.0.0.1:28101', secure: false);
     final second = LanGameServer(address: '127.0.0.1:28102', secure: false);
@@ -52,7 +57,7 @@ void main() {
       sender.send(
         utf8.encode(property.toJson()),
         InternetAddress.loopbackIPv4,
-        kBroadcastPort,
+        receiver.port,
       );
     }
     final found = await discovered;
