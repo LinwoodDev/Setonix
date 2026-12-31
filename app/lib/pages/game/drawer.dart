@@ -8,7 +8,6 @@ import 'package:material_leap/material_leap.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:setonix/api/settings.dart';
 import 'package:setonix/bloc/multiplayer.dart';
-import 'package:setonix/bloc/settings.dart';
 import 'package:setonix/bloc/world/bloc.dart';
 import 'package:setonix/bloc/world/local.dart';
 import 'package:setonix/bloc/world/state.dart';
@@ -315,23 +314,20 @@ class _GameMenuDialogState extends State<GameMenuDialog> {
   }
 
   void _showZoomSheet(BuildContext context) {
-    final settingsCubit = context.read<SettingsCubit>();
+    final game = widget.game;
     showLeapBottomSheet(
       context: context,
       titleBuilder: (context) => Text(AppLocalizations.of(context).zoom),
       childrenBuilder: (context) => [
-        BlocBuilder<SettingsCubit, SetonixSettings>(
-          bloc: settingsCubit,
-          buildWhen: (previous, current) => previous.zoom != current.zoom,
-          builder: (context, state) => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: ExactSlider(
-              value: state.zoom * 100,
-              onChangeEnd: (value) => settingsCubit.resetZoom(value / 100),
-              min: 40,
-              max: 200,
-              fractionDigits: 0,
-            ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: ExactSlider(
+            value: game.camera.viewfinder.zoom * 100,
+            onChangeEnd: (value) => game.setZoom(value / 100),
+            min: game.minZoom * 100,
+            max: 200,
+            fractionDigits: 0,
+            clampValue: true,
           ),
         ),
       ],

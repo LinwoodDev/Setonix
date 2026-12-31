@@ -7,6 +7,7 @@ import 'package:flame/effects.dart';
 import 'package:flame/events.dart';
 import 'package:flame/text.dart';
 import 'package:flame_bloc/flame_bloc.dart';
+import 'package:flutter/gestures.dart' show PointerDownEvent, computeHitSlop;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:setonix/pages/game/waypoint.dart';
@@ -148,8 +149,28 @@ class GameCell extends PositionComponent
 
   bool get isSelected => isMounted && bloc.state.isCellSelected(toDefinition());
 
-  void _fadeIn() =>
-      _updateEffects([OpacityEffect.fadeIn(EffectController(duration: 0.2))]);
+  PieceDrag? startPieceDrag(PointerDownEvent event) {
+    final state = bloc.state;
+    final from = toGlobalDefinition(state);
+    final cell = state.table.cells[from.position];
+    final object = cell?.objects.singleOrNull;
+    if (object == null ||
+        object.hidden ||
+        cell?.merge != null ||
+        !state.isCellVisible(from))
+      return null;
+    final piece = children.whereType<_GameCellObjectComponent>().singleOrNull;
+    if (piece == null || piece.isRemoving) return null;
+    return PieceDrag._(this, piece, from, object, event);
+  }
+
+  void _fadeIn() => _updateEffects([
+    OpacityEffect.fadeIn(EffectController(duration: 0.1)),
+    ColorEffect(
+      bloc.state.colorScheme.primary,
+      EffectController(duration: 0.1),
+    ),
+  ]);
   @override
   void onHoverEnter() {
     if (!isSelected) {
@@ -179,6 +200,7 @@ class GameCell extends PositionComponent
 
   @override
   void onTapUp(TapUpEvent event) {
+    if (game.isMultiTouchGesture) return;
     if (isSelected) {
       bloc.process(HandChanged.hide());
     } else {
@@ -676,6 +698,60 @@ class GameCell extends PositionComponent
               primaryAnchor: position.toOffset(),
             ),
           ),
+    );
+  }
+}
+
+/// A local preview only. The normal move event commits the drop, if allowed.
+class PieceDrag {
+  final GameCell _source;
+  final SpriteComponent _piece;
+  final GlobalVectorDefinition _from;
+  final GameObject _object;
+  final PointerDownEvent _down;
+  GameCell? _target;
+  bool _moving = false;
+
+  PieceDrag._(this._source, this._piece, this._from, this._object, this._down);
+
+  int get pointer => _down.pointer;
+
+  // Use tap slop, since a whole cell on a phone can be smaller than pan slop.
+  bool accepts(int id, Offset point) =>
+      id == pointer &&
+      (_moving ||
+          (point - _down.localPosition).distance >
+              computeHitSlop(_down.kind, null));
+
+  void move(Vector2 point, GameCell? target) {
+    if (!_piece.isMounted) return;
+    if (!_moving) {
+      _moving = true;
+      _source.priority = 101; // Above merged cells.
+    }
+    _piece.position =
+        _source.game.camera.globalToLocal(point) - _source.position;
+    if (_target == target) return;
+    _target?.onHoverExit();
+    _target = target;
+    _target?.onHoverEnter();
+  }
+
+  void finish([GameCell? target]) {
+    if (!_moving) return;
+    _target?.onHoverExit();
+    _source.priority = 0;
+    _piece.position = _source.size / 2;
+    if (target == null || target == _source || !_piece.isMounted) return;
+    final state = _source.bloc.state;
+    final cell = state.table.cells[_from.position];
+    if (state.tableName != _from.table ||
+        cell?.objects.singleOrNull != _object ||
+        cell?.merge != null ||
+        !state.isCellVisible(_from))
+      return;
+    _source.bloc.process(
+      ObjectsMoved(_from.table, [0], _from.position, target.toDefinition()),
     );
   }
 }

@@ -182,6 +182,7 @@ abstract class HandItem<T> extends PositionComponent
 
   void _resetPosition() {
     _isDraggingItem = false;
+    _isScrolling = false;
     _isInputRecognized = false;
     priority = priorityNormal;
     if (_label.parent == null) add(_label);
@@ -249,23 +250,25 @@ abstract class HandItem<T> extends PositionComponent
   @override
   void update(double dt) {
     super.update(dt);
+    // A slow frame must not carry the hand past its target.
+    final step = (dt * 15).clamp(0.0, 1.0);
     if (targetPosition != null) {
       if (position.distanceToSquared(targetPosition!) > 0.5) {
-        position.lerp(targetPosition!, dt * 15);
+        position.lerp(targetPosition!, step);
       } else {
         position.setFrom(targetPosition!);
       }
     }
     if (targetAngle != null) {
       if ((angle - targetAngle!).abs() > 0.005) {
-        angle = angle + (targetAngle! - angle) * dt * 15;
+        angle = angle + (targetAngle! - angle) * step;
       } else {
         angle = targetAngle!;
       }
     }
     if (targetWidth != null) {
       if ((width - targetWidth!).abs() > 0.5) {
-        width = width + (targetWidth! - width) * dt * 15;
+        width = width + (targetWidth! - width) * step;
         _label.x = width / 2;
         _updateSpriteSize();
       } else {
@@ -281,15 +284,14 @@ abstract class HandItem<T> extends PositionComponent
         ? 1.1
         : 1.0;
     if ((scale.x - targetScale).abs() > 0.005) {
-      scale.lerp(Vector2.all(targetScale), dt * 15);
+      scale.lerp(Vector2.all(targetScale), step);
     } else {
       scale.setValues(targetScale, targetScale);
     }
 
     final targetOpacity = (_isTopmostHovered || !_isHiddenByLayout) ? 1.0 : 0.0;
     if ((_label.displayOpacity - targetOpacity).abs() > 0.005) {
-      _label.displayOpacity +=
-          (targetOpacity - _label.displayOpacity) * dt * 15;
+      _label.displayOpacity += (targetOpacity - _label.displayOpacity) * step;
     } else {
       _label.displayOpacity = targetOpacity;
     }
@@ -336,11 +338,11 @@ abstract class HandItem<T> extends PositionComponent
   SpriteComponent? _dragSprite;
   CircleComponent? _dragIndicator, _dragIndicatorRing;
   bool _isDraggingItem = false, _isInputRecognized = false;
+  bool _isScrolling = false;
   Vector2 _last = Vector2.zero();
 
-  bool get _shouldMoveWithoutLongPress => isMouseOrLongPressing == true;
-
-  bool get _isMovingItem => _shouldMoveWithoutLongPress || _isDraggingItem;
+  bool get _isMovingItem =>
+      !_isScrolling && (isMouseOrLongPressing == true || _isDraggingItem);
 
   void _showInputIndicator(Vector2 position, {required bool active}) {
     _isInputRecognized = true;
@@ -415,8 +417,19 @@ abstract class HandItem<T> extends PositionComponent
       return;
     }
     if (_cursorHitbox == null) return;
-    final cursorPosition = absoluteToLocal(event.canvasEndPosition);
-    if (!_shouldMoveWithoutLongPress) {
+    // Flame uses the current pointer for canvasStartPosition. The end adds
+    // the last delta again, which can overshoot the target on a quick drag.
+    final pointer = event.canvasStartPosition;
+    final cursorPosition = absoluteToLocal(pointer);
+    if (!_isMovingItem && !_isScrolling) {
+      // Pull up to pick up an item. A sideways swipe keeps scrolling the hand.
+      final delta = pointer - _last;
+      if (delta.length > longThresholdPixels) {
+        _isDraggingItem = -delta.y > delta.x.abs();
+        _isScrolling = !_isDraggingItem;
+      }
+    }
+    if (!_isMovingItem) {
       if (isLongPressCandidate) {
         _showInputIndicator(cursorPosition, active: false);
       } else {
@@ -439,7 +452,7 @@ abstract class HandItem<T> extends PositionComponent
           )
           ..add(
             ScaleEffect.by(
-              Vector2.all(game.settingsCubit.state.zoom),
+              Vector2.all(game.camera.viewfinder.zoom),
               effectController,
             ),
           )
@@ -454,18 +467,18 @@ abstract class HandItem<T> extends PositionComponent
       add(sprite);
     }
     sprite.position = cursorPosition;
-    _last = event.canvasEndPosition;
-    _cursorHitbox?.position = game.camera.globalToLocal(
-      event.canvasEndPosition,
-    );
+    _last = pointer;
+    _cursorHitbox?.position = game.camera.globalToLocal(pointer);
   }
 
   @override
   void onDragEnd(DragEndEvent event) {
     if (_isMovingItem && !game.isMultiTouchGesture) {
+      // Finish Flame's lazy hit test so it pops the camera from currentCameras.
       final zone = game
           .componentsAtPoint(_last)
           .whereType<HandItemDropZone>()
+          .toList()
           .firstOrNull;
       if (zone != null) moveItem(zone);
     }

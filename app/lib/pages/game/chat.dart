@@ -72,6 +72,7 @@ class _GameChatOverlayState extends State<GameChatOverlay> {
     final scheme = Theme.of(context).colorScheme;
     return Align(
       alignment: Alignment.centerLeft,
+      heightFactor: 1,
       child: Container(
         margin: const EdgeInsets.only(top: 4),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

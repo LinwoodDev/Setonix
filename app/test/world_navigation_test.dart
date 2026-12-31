@@ -27,6 +27,7 @@ class _DataSystem extends Fake implements TypedKeyFileSystem<SetonixData> {
   final files = <FileSystemFile<SetonixData>>[];
   final savedPath = Completer<String>();
   final writes = <String>[];
+  final creations = <String>[];
   Future<SetonixData?> Function(String)? read;
   Completer<void>? allowWrite;
   SetonixData? savedData;
@@ -50,7 +51,11 @@ class _DataSystem extends Fake implements TypedKeyFileSystem<SetonixData> {
   }
 
   @override
+  Future<String> findAvailableKey(String path) async => '$path (1)';
+
+  @override
   Future<String> createFile(String key, SetonixData data) {
+    creations.add(key);
     savedData = data;
     return savedPath.future;
   }
@@ -374,6 +379,66 @@ void main() {
       );
       expect(find.byType(CreateDialog), findsNothing);
       expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final fromHome in [true, false]) {
+    final source = fromHome ? 'empty home' : 'Start tab';
+    testWidgets('one tap starts a uniquely named sandbox from $source', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(fromHome ? 390 : 1200, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final fileSystem = _FileSystem();
+      final worlds = fileSystem.worldSystem;
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, _) => Scaffold(
+              body: fromHome
+                  ? const RecentHomeView()
+                  : TextButton(
+                      onPressed: () => showDialog<bool>(
+                        context: context,
+                        builder: (_) => const CreateDialog(),
+                      ),
+                      child: const Text('Singleplayer'),
+                    ),
+            ),
+          ),
+          GoRoute(
+            name: 'game',
+            path: '/game/:name',
+            builder: (_, state) =>
+                Text('Opened: ${state.pathParameters['name']}'),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        await provideGameDependencies(fileSystem, app(router, fileSystem)),
+      );
+      if (!fromHome) await tester.tap(find.text('Singleplayer'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sandbox'));
+      await tester.tap(find.text('Sandbox'));
+      await tester.pump();
+      expect(worlds.creations, ['Sandbox (1)']);
+      final data = worlds.savedData!;
+      expect(data.getMetadata()?.name, 'Sandbox (1)');
+      expect(data.getInfoOrDefault().packs, [kCorePackId]);
+      expect(data.getInfoOrDefault().gameMode, isNull);
+      expect(
+        data.getTableOrDefault().background,
+        ItemLocation(kCorePackId, 'grid'),
+      );
+      worlds.savedPath.complete('/Sandbox (1)');
+      await tester.pumpAndSettle();
+      expect(find.text('Opened: Sandbox (1)'), findsOneWidget);
+      expect(find.byType(CreateDialog), findsNothing);
     });
   }
 

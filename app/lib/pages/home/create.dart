@@ -9,8 +9,99 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:setonix/api/open.dart';
 import 'package:setonix/api/save.dart';
 import 'package:setonix/services/file_system.dart';
+import 'package:setonix/widgets/game_mode.dart';
 import 'package:setonix_api/setonix_api.dart';
 import 'package:rxdart/rxdart.dart';
+
+SetonixData _sandbox(List<String> packs) {
+  final data = SetonixData.empty().setInfo(GameInfo(packs: packs));
+  if (!packs.contains(kCorePackId)) return data;
+  return data.setTable(
+    GameTable(background: ItemLocation(kCorePackId, 'grid')),
+  );
+}
+
+Future<void> _saveAndPlay(
+  BuildContext context,
+  SetonixData data, {
+  required String name,
+  String description = '',
+  required bool closeDialog,
+}) async {
+  final worlds = context.read<SetonixFileSystem>().worldSystem;
+  final path = await worlds.createFile(
+    name,
+    data.setMetadata(
+      FileMetadata(
+        name: name,
+        description: description,
+        type: SetonixFileType.game,
+      ),
+    ),
+  );
+  if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) return;
+  final router = GoRouter.of(context);
+  if (closeDialog) Navigator.of(context).pop(true);
+  router.goNamed(
+    'game',
+    pathParameters: {'name': AssetLocation(path: path).pathWithoutLeadingSlash},
+  );
+}
+
+class SandboxStartTile extends StatefulWidget {
+  final bool closeDialog;
+
+  const SandboxStartTile({super.key, this.closeDialog = false});
+
+  @override
+  State<SandboxStartTile> createState() => _SandboxStartTileState();
+}
+
+class _SandboxStartTileState extends State<SandboxStartTile> {
+  bool _creating = false;
+
+  Future<void> _start() async {
+    if (_creating) return;
+    setState(() => _creating = true);
+    try {
+      final worlds = context.read<SetonixFileSystem>().worldSystem;
+      final label = AppLocalizations.of(context).sandbox;
+      await worlds.initialize();
+      final path = await worlds.findAvailableKey('/$label');
+      if (!mounted) return;
+      await _saveAndPlay(
+        context,
+        _sandbox(const [kCorePackId]),
+        name: AssetLocation(path: path).pathWithoutLeadingSlash,
+        closeDialog: widget.closeDialog,
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Card.filled(
+    clipBehavior: Clip.antiAlias,
+    child: ListTile(
+      contentPadding: const EdgeInsetsDirectional.only(end: 20),
+      leading: const GameModeThumbnail(sandbox: true),
+      title: Text(AppLocalizations.of(context).sandbox),
+      trailing: _creating
+          ? const SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(),
+            )
+          : const Icon(PhosphorIconsFill.play),
+      onTap: _creating ? null : _start,
+    ),
+  );
+}
 
 class CreateDialog extends StatefulWidget {
   final PackItem<GameMode>? initialModeTemplate;
@@ -36,7 +127,7 @@ class _CreateDialogState extends State<CreateDialog>
   final GlobalKey<FormState> _formKey = GlobalKey();
   final TextEditingController _nameController = TextEditingController(),
       _descriptionController = TextEditingController();
-  late final TypedKeyFileSystem<SetonixData> _templateSystem, _worldSystem;
+  late final TypedKeyFileSystem<SetonixData> _templateSystem;
   late final SetonixFileSystem _fileSystem;
   late Stream<List<FileSystemFile<SetonixData>>> _templatesStream;
   late final Future<Iterable<SetonixFile>> _packsFuture;
@@ -52,7 +143,6 @@ class _CreateDialogState extends State<CreateDialog>
   void initState() {
     super.initState();
     _fileSystem = context.read<SetonixFileSystem>();
-    _worldSystem = _fileSystem.worldSystem;
     _templateSystem = _fileSystem.templateSystem;
     _templatesStream = ValueConnectableStream(_loadTemplates()).autoConnect();
     _packsFuture = _fileSystem.getPacks();
@@ -315,7 +405,7 @@ class _CreateDialogState extends State<CreateDialog>
                   ? await _templateSystem.getFile(_selectedTemplate!)
                   : null;
               template ??= _selectedModeTemplate == null
-                  ? SetonixData.empty().setInfo(GameInfo(packs: packs))
+                  ? _sandbox(packs)
                   : SetonixData.fromMode(
                       _selectedModeTemplate,
                       packs: packs.toSet(),
@@ -327,25 +417,14 @@ class _CreateDialogState extends State<CreateDialog>
                   ),
                 );
               }
-              template = template.setMetadata(
-                FileMetadata(
-                  name: name,
-                  description: description,
-                  type: SetonixFileType.game,
-                ),
+              if (!context.mounted) return;
+              await _saveAndPlay(
+                context,
+                template,
+                name: name,
+                description: description,
+                closeDialog: true,
               );
-              final path = await _worldSystem.createFile(name, template);
-
-              if (context.mounted) {
-                final router = GoRouter.of(context);
-                Navigator.of(context).pop(true);
-                router.goNamed(
-                  'game',
-                  pathParameters: {
-                    'name': AssetLocation(path: path).pathWithoutLeadingSlash,
-                  },
-                );
-              }
             },
             label: Text(LeapLocalizations.of(context).create),
             icon: const Icon(PhosphorIconsLight.plus),
@@ -463,13 +542,9 @@ class _TemplateAndModeCreateView extends StatelessWidget {
                 return const Center(child: CircularProgressIndicator());
               }
               final modes = modesSnapshot.data!;
-              if (templates.isEmpty && modes.isEmpty) {
-                return Center(
-                  child: Text(AppLocalizations.of(context).noTemplates),
-                );
-              }
               return ListView(
                 children: [
+                  const SandboxStartTile(closeDialog: true),
                   if (modes.isNotEmpty) ...[
                     ...modes
                         .sorted((a, b) => modeName(a).compareTo(modeName(b)))

@@ -1,25 +1,31 @@
+import 'package:flame/components.dart' show CameraComponent;
 import 'package:flame/game.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide TableCell;
 import 'package:setonix/bloc/multiplayer.dart';
 import 'package:setonix/bloc/settings.dart';
 import 'package:setonix/bloc/world/bloc.dart';
+import 'package:setonix/bloc/world/local.dart';
 import 'package:setonix/board/game.dart';
+import 'package:setonix/board/hand/item.dart';
+import 'package:setonix/board/hand/view.dart';
 import 'package:setonix/services/file_system.dart';
 import 'package:setonix/services/network.dart';
+import 'package:setonix_api/setonix_api.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _boardOrigin = Offset(100, 80);
 
-Future<BoardGame> _openBoard(WidgetTester tester) async {
+Future<BoardGame> _openBoard(WidgetTester tester, {GameTable? table}) async {
   SharedPreferences.setMockInitialValues({});
   final settings = SettingsCubit(await SharedPreferences.getInstance());
   final network = NetworkService(settings);
   final multiplayer = MultiplayerCubit(network);
   final bloc = WorldBloc(
     multiplayer: multiplayer,
+    table: table,
     fileSystem: SetonixFileSystem(),
     colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
   );
@@ -127,6 +133,246 @@ void main() {
     );
     expect(board.settingsCubit.state.zoom, viewfinder.zoom);
   });
+
+  testWidgets('fitted board stays in place when opening and closing the hand', (
+    tester,
+  ) async {
+    final board = await _openBoard(tester);
+    board.bloc.add(
+      TableBoundsChanged(
+        '',
+        minCell: const VectorDefinition(-2, -3),
+        maxCell: const VectorDefinition(7, 6),
+      ),
+    );
+    board.bloc.add(
+      const ToolbarUpdated(
+        GameToolbar(
+          actions: [ToolbarAction(id: 'test', label: 'Test')],
+        ),
+      ),
+    );
+    for (
+      var i = 0;
+      i < 100 && board.bloc.state.world.toolbar.actions.isEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    final camera = board.camera;
+    final hand = camera.viewport.children.whereType<GameHand>().single;
+    final initialZoom = camera.viewfinder.zoom;
+    final initialPosition = camera.viewfinder.position;
+    expect(initialZoom, closeTo((hand.y - 8 - 80) / 1280, 0.001));
+    expect(camera.localToGlobal(Vector2(-256, -384)).y, closeTo(80, 0.001));
+    for (final show in [true, false]) {
+      board.bloc.add(HandChanged(show: show));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(hand.isShowing, show);
+      expect(camera.viewfinder.zoom, initialZoom);
+      expect(camera.viewfinder.position, initialPosition);
+      expect(camera.localToGlobal(Vector2(1024, 896)).y, lessThan(hand.y));
+    }
+
+    board.setZoom(0.75);
+    camera.viewfinder.position = Vector2(384, 596);
+    await tester.pump(const Duration(milliseconds: 16));
+    final lastRow = camera.localToGlobal(Vector2(448, 832));
+    await tester.tapAt(_boardOrigin + lastRow.toOffset());
+    await tester.pump(const Duration(milliseconds: 350));
+    // Wait for the cell event to finish processing in the server queue.
+    board.bloc.add(const ToolbarUpdated(GameToolbar()));
+    for (
+      var i = 0;
+      i < 80 && board.bloc.state.world.toolbar.actions.isNotEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(board.bloc.state.selectedCell, const VectorDefinition(3, 6));
+    expect(
+      camera.localToGlobal(Vector2(448, 896)).y,
+      lessThanOrEqualTo(hand.y + 0.001),
+    );
+    expect(camera.viewfinder.zoom, 0.75);
+    expect(board.settingsCubit.state.zoom, 1);
+  });
+
+  const source = VectorDefinition(1, 1);
+  const target = VectorDefinition(2, 1);
+  final die = GameObject(ItemLocation('core', 'd6'), variation: '6');
+  final start = _boardOrigin + const Offset(192, 192);
+  final end = _boardOrigin + const Offset(320, 192);
+  Future<BoardGame> openWithDie(WidgetTester tester) => _openBoard(
+    tester,
+    table: const GameTable().copyWith.cellsBox(
+      content: {
+        source: TableCell(objects: [die]),
+      },
+    ),
+  );
+
+  for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
+    testWidgets('a single piece drags directly with ${kind.name}', (
+      tester,
+    ) async {
+      final board = await openWithDie(tester);
+      await tester.pump(const Duration(milliseconds: 16));
+      final camera = board.camera.viewfinder.position.clone();
+      final cancelled = await tester.startGesture(start, kind: kind);
+      await cancelled.moveTo(end);
+      if (kind == PointerDeviceKind.touch) {
+        final second = await tester.startGesture(end + const Offset(0, 100));
+        await second.cancel();
+        await cancelled.up();
+      } else {
+        await cancelled.cancel();
+      }
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(board.bloc.state.table.getCell(source).objects, [die]);
+
+      final drag = await tester.startGesture(start, kind: kind);
+      await drag.moveTo(start + const Offset(64, 0));
+      await drag.moveTo(end);
+      await drag.up();
+      await tester.pump(const Duration(milliseconds: 100));
+      for (
+        var i = 0;
+        i < 80 && board.bloc.state.table.getCell(target).isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(board.bloc.state.table.getCell(source).objects, isEmpty);
+      expect(board.bloc.state.table.getCell(target).objects, [die]);
+      expect(board.camera.viewfinder.position, camera);
+      expect(board.bloc.state.showHand, isFalse);
+    });
+  }
+
+  testWidgets('a second finger switches a piece drag to a two-finger pan', (
+    tester,
+  ) async {
+    final board = await openWithDie(tester);
+    final view = board.camera.viewfinder;
+    final before = view.position.clone();
+    final first = await tester.startGesture(start);
+    await first.moveBy(const Offset(64, 0));
+    final second = await tester.startGesture(
+      _boardOrigin + const Offset(256, 312),
+    );
+    for (var i = 0; i < 10; i++) {
+      await first.moveBy(const Offset(8, 0));
+      await second.moveBy(const Offset(8, 0));
+    }
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(view.zoom, closeTo(1, 0.001));
+    expect(view.position.x, closeTo(before.x - 80, 0.01));
+    expect(view.position.y, closeTo(before.y, 0.01));
+    await second.up();
+    await first.moveBy(const Offset(48, 0));
+    await first.up();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(view.position.x, closeTo(before.x - 80, 0.01));
+    expect(board.bloc.state.table.getCell(source).objects, [die]);
+    expect(board.bloc.state.showHand, isFalse);
+  });
+
+  Future<GameHand> openHand(
+    WidgetTester tester,
+    BoardGame board,
+    PointerDeviceKind kind,
+  ) async {
+    final hand = board.camera.viewport.children.whereType<GameHand>().single;
+    await tester.tapAt(start, kind: kind);
+    for (var i = 0; i < 30 && hand.children.isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(board.bloc.state.showHand, isTrue);
+    return hand;
+  }
+
+  testWidgets(
+    'a single item stays open across slow frames and unrelated world updates',
+    (tester) async {
+      final board = await openWithDie(tester);
+      final hand = await openHand(tester, board, PointerDeviceKind.mouse);
+      final item = hand.children.whereType<HandItem>().single;
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 160));
+      }
+      expect(item.position, item.targetPosition);
+      expect(item.width, item.targetWidth);
+      final state = board.bloc.state;
+      final copied = state.copyWith.world.info(
+        packs: [...state.info.packs],
+        teams: {...state.info.teams},
+      );
+      expect(hand.listenWhen(state, copied), isFalse);
+      expect(
+        hand.listenWhen(
+          state,
+          copied.copyWith.world.table.cellsBox(content: {}),
+        ),
+        isTrue,
+      );
+      await tester.tapAt(start, kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+      expect(board.bloc.state.showHand, isFalse);
+    },
+  );
+
+  testWidgets(
+    'touch pulls an item up immediately but a sideways swipe never drops it',
+    (tester) async {
+      final board = await openWithDie(tester);
+      final hand = await openHand(tester, board, PointerDeviceKind.touch);
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 64));
+      }
+      final item = hand.children.whereType<HandItem>().single;
+      final point = _boardOrigin + item.absoluteCenter.toOffset();
+      final swipe = await tester.startGesture(point);
+      await swipe.moveBy(const Offset(55, 0));
+      await swipe.moveBy(const Offset(55, 0));
+      await swipe.moveTo(end);
+      await swipe.up();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(board.bloc.state.table.getCell(source).objects, [die]);
+      final drag = await tester.startGesture(point);
+      await drag.moveBy(const Offset(0, -55));
+      await drag.moveBy(const Offset(0, -55));
+      await drag.moveTo(end);
+      await drag.up();
+      expect(CameraComponent.currentCameras, isEmpty);
+      for (
+        var i = 0;
+        i < 80 && board.bloc.state.table.getCell(target).isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(board.bloc.state.table.getCell(target).objects, [die]);
+      await tester.pump(const Duration(milliseconds: 350));
+    },
+  );
 
   testWidgets('touch drags pan and vertical pinches zoom', (tester) async {
     final board = await _openBoard(tester);

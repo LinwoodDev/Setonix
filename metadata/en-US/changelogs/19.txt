@@ -1,6 +1,9 @@
-* Fix placing and moving boards on the default table, including the missing board when dropping the chess deck
-* Show new messages for four seconds in a two-line preview that lets taps and drags reach the board
-* Make chat messages scrollable and keep the input above the hand on small screens
-* Close chat first when pressing Back during a game
+* Start a sandbox in one tap
+* Fit the board to the screen at startup and keep zoom steady when opening your hand
+* Drag individual pieces directly and use two fingers to pan or zoom
+* Swipe up to drag items from your hand or sideways to scroll
+* Fix quick drops landing on the wrong square
+* Fix repeated hand animations and board placement issues
+* Let taps pass through chat previews and close chat first when pressing Back
 
 Read more here: https://linwood.dev/setonix/0.9.4

@@ -13,6 +13,7 @@ import 'package:setonix/bloc/settings.dart';
 import 'package:setonix/bloc/world/bloc.dart';
 import 'package:setonix/bloc/world/local.dart';
 import 'package:setonix/bloc/world/state.dart';
+import 'package:setonix/board/cell.dart';
 import 'package:setonix/board/grid.dart';
 import 'package:setonix/board/camera_bounds.dart';
 import 'package:setonix/board/hand/view.dart';
@@ -38,7 +39,11 @@ class BoardGame extends FlameGame
 
   static const _minZoom = 0.4;
   static const _maxZoom = 2.0;
-  final _touchPointers = <int>{};
+  double? _fitZoom;
+  VectorDefinition? _handCell;
+  double get minZoom => math.min(_minZoom, _fitZoom ?? _minZoom);
+  final _touchPointers = <int, Offset>{};
+  PieceDrag? _pieceDrag;
   bool _multiTouchGesture = false;
   bool get isMultiTouchGesture => _multiTouchGesture;
   bool get isZoomModifierPressed => HardwareKeyboard.instance.isControlPressed;
@@ -103,9 +108,31 @@ class BoardGame extends FlameGame
 
   Widget listenForPointerInput(Widget child) => Listener(
     onPointerDown: (event) {
-      if (event.kind != PointerDeviceKind.touch) return;
-      _touchPointers.add(event.pointer);
-      if (_touchPointers.length > 1) _multiTouchGesture = true;
+      if (event.kind == PointerDeviceKind.touch) {
+        _touchPointers[event.pointer] = event.localPosition;
+        if (_touchPointers.length == 2) {
+          _multiTouchGesture = true;
+          // Flame starts reporting the pan only after crossing its threshold.
+          final points = _touchPointers.values;
+          _scaleFocalPoint = ((points.first + points.last) / 2).toVector2();
+        }
+      }
+      if (_multiTouchGesture) {
+        _pieceDrag?.finish();
+        _pieceDrag = null;
+      } else if (isLoaded && event.buttons == kPrimaryButton) {
+        _pieceDrag ??= _cellAt(event.localPosition)?.startPieceDrag(event);
+      }
+    },
+    onPointerMove: (event) {
+      if (event.kind == PointerDeviceKind.touch) {
+        _touchPointers[event.pointer] = event.localPosition;
+      }
+      final drag = _pieceDrag;
+      if (drag == null || !drag.accepts(event.pointer, event.localPosition)) {
+        return;
+      }
+      drag.move(event.localPosition.toVector2(), _cellAt(event.localPosition));
     },
     onPointerUp: _endTouch,
     onPointerCancel: _endTouch,
@@ -121,10 +148,30 @@ class BoardGame extends FlameGame
     child: child,
   );
 
-  void _endTouch(PointerEvent event) {
-    if (!_touchPointers.remove(event.pointer) || _touchPointers.isNotEmpty) {
-      return;
+  GameCell? _cellAt(Offset position) {
+    final point = position.toVector2();
+    if (bloc.state.world.dialogs.isNotEmpty ||
+        !size.toRect().contains(position) ||
+        _isOverHand(point)) {
+      return null;
     }
+    return grid
+        .componentsAtPoint(camera.globalToLocal(point))
+        .whereType<GameCell>()
+        .firstOrNull;
+  }
+
+  void _endTouch(PointerEvent event) {
+    final drag = _pieceDrag;
+    if (drag != null && drag.pointer == event.pointer) {
+      _pieceDrag = null;
+      drag.finish(
+        event is PointerUpEvent ? _cellAt(event.localPosition) : null,
+      );
+    }
+    if (_touchPointers.remove(event.pointer) == null) return;
+    if (_touchPointers.length < 2) _scaleFocalPoint = null;
+    if (_touchPointers.isNotEmpty) return;
     // The drag dispatcher sees the final pointer-up after this listener.
     scheduleMicrotask(() {
       if (_touchPointers.isEmpty) _multiTouchGesture = false;
@@ -139,8 +186,13 @@ class BoardGame extends FlameGame
   void _moveFocalPoint(Vector2 from, Vector2 to, double zoom) {
     camera.stop();
     final anchor = camera.globalToLocal(from);
-    camera.viewfinder.zoom = zoom.clamp(_minZoom, _maxZoom);
+    camera.viewfinder.zoom = zoom.clamp(minZoom, _maxZoom);
     camera.viewfinder.position += anchor - camera.globalToLocal(to);
+  }
+
+  void setZoom(double zoom) {
+    camera.viewfinder.zoom = zoom.clamp(minZoom, _maxZoom);
+    _persistZoom();
   }
 
   void _zoomAt(Vector2 point, double factor) {
@@ -149,6 +201,8 @@ class BoardGame extends FlameGame
   }
 
   void _persistZoom() {
+    // A fitted table has its own scale, independent of the sandbox preference.
+    if (_fitZoom != null) return;
     final zoom = camera.viewfinder.zoom;
     if (zoom != settingsCubit.state.zoom) {
       unawaited(settingsCubit.resetZoom(zoom));
@@ -157,7 +211,7 @@ class BoardGame extends FlameGame
 
   @override
   void onDragUpdate(DragUpdateEvent event) {
-    if (_touchPointers.length > 1 || isScaling) return;
+    if (_pieceDrag != null || isMultiTouchGesture || isScaling) return;
     _moveFocalPoint(
       event.canvasStartPosition,
       event.canvasEndPosition,
@@ -173,10 +227,9 @@ class BoardGame extends FlameGame
   void onScaleStart(ScaleStartEvent event) {
     super.onScaleStart(event);
     _scalePointerCount = null;
-    if (!_isOverHand(event.canvasPosition)) {
-      _scaleStartZoom = camera.viewfinder.zoom;
-      _scaleFocalPoint = event.canvasPosition;
-    }
+    _scaleStartZoom = camera.viewfinder.zoom;
+    final start = _scaleFocalPoint ?? event.canvasPosition;
+    _scaleFocalPoint = _isOverHand(start) ? null : start;
   }
 
   @override
@@ -275,18 +328,58 @@ class BoardGame extends FlameGame
     }
     super.update(dt);
     final bounds = boardBounds;
-    if (bounds != null) {
-      final visible = camera.visibleWorldRect;
-      final position = camera.viewfinder.position;
-      final constrained = constrainBoardCamera(
-        bounds,
-        visible.size,
-        Offset(position.x, position.y),
-      );
-      // moveTo() installs an effect and cancels pending pan/zoom movement.
-      // Clamp the position after those effects have been applied instead.
-      position.setValues(constrained.dx, constrained.dy);
+    final view = camera.viewfinder;
+    // Fit once with space for the hand and its label, even while hidden.
+    // Selecting a cell must not change the scale or move the fitted board.
+    final bottomInset = _hand.height + 8.0;
+    final selected = bloc.state.showHand ? bloc.state.selectedCell : null;
+    // At manual zoom or on an unbounded table, reveal the selected cell once
+    // so the player can still pan freely while the hand is open.
+    if (selected != null && selected != _handCell) {
+      final cellBottom = (selected.y + 1) * grid.cellSize.y;
+      final visibleBottom =
+          camera.visibleWorldRect.bottom - bottomInset / view.zoom;
+      if (cellBottom > visibleBottom) {
+        view.position += Vector2(0, cellBottom - visibleBottom);
+      }
     }
+    _handCell = selected;
+    if (bounds == null) {
+      if (_fitZoom != null) {
+        _fitZoom = null;
+        view.zoom = settingsCubit.state.zoom.clamp(_minZoom, _maxZoom);
+      }
+      return;
+    }
+
+    // Scripts can supply the bounds and the floating toolbar in separate frames.
+    final viewport = camera.viewport.virtualSize;
+    final hasToolbar = bloc.state.world.toolbar.actions.any(
+      (action) => action.showInToolbar,
+    );
+    final topInset = hasToolbar ? 80.0 : 0.0;
+    final availableHeight = viewport.y - topInset - bottomInset;
+    // Keep cells at least 16 pixels wide to bound work on very large tables.
+    final fit = math
+        .min(viewport.x / bounds.width, availableHeight / bounds.height)
+        .clamp(16 / grid.cellSize.x, _maxZoom);
+    if (fit != _fitZoom) {
+      // Flame stores the zoom in a float32 vector.
+      final followFit =
+          _fitZoom == null || (view.zoom - _fitZoom!).abs() < 1e-6;
+      _fitZoom = fit;
+      if (followFit) view.zoom = fit;
+    }
+    final position = view.position;
+    final constrained = constrainBoardCamera(
+      bounds,
+      Size(viewport.x / view.zoom, viewport.y / view.zoom),
+      Offset(position.x, position.y),
+      topInset: topInset / view.zoom,
+      bottomInset: bottomInset / view.zoom,
+    ).toVector2();
+    // Flame's position getter returns a copy. Use the setter after move effects.
+    if (position != constrained) view.position = constrained;
   }
 
   @override

@@ -110,17 +110,32 @@ class GameHand extends CustomPainterComponent
   }
 
   @override
-  bool listenWhen(ClientWorldState previousState, ClientWorldState newState) =>
-      previousState.showHand != newState.showHand ||
-      previousState.selectedDeck != newState.selectedDeck ||
-      previousState.selectedCell != newState.selectedCell ||
-      previousState.table.cells[previousState.selectedCell] !=
-          newState.table.cells[newState.selectedCell] ||
-      previousState.colorScheme != newState.colorScheme ||
-      previousState.info.packs != newState.info.packs ||
-      previousState.info.teams != newState.info.teams ||
-      previousState.showDuplicates != newState.showDuplicates ||
-      previousState.searchTerm != newState.searchTerm;
+  bool listenWhen(ClientWorldState previousState, ClientWorldState newState) {
+    if (previousState.showHand != newState.showHand) return true;
+    if (!newState.showHand) return false;
+    // World updates copy collections across isolates. Rebuilding the hand
+    // restarts the entrance animation and resets the scroll position.
+    final selected = newState.selectedCell;
+    if (previousState.selectedCell != selected ||
+        previousState.colorScheme != newState.colorScheme ||
+        !const ListEquality<String>().equals(
+          previousState.info.packs,
+          newState.info.packs,
+        )) {
+      return true;
+    }
+    if (selected != null) {
+      return previousState.tableName != newState.tableName ||
+          previousState.table.cells[selected] !=
+              newState.table.cells[selected] ||
+          previousState.isCellVisible(previousState.toGlobal(selected)) !=
+              newState.isCellVisible(newState.toGlobal(selected));
+    }
+    return previousState.selectedDeck != newState.selectedDeck ||
+        previousState.showDuplicates != newState.showDuplicates ||
+        previousState.searchTerm != newState.searchTerm;
+  }
+
   static const itemAngle = 0.01;
   static const activeItemWidth = 100;
   static const simpleItemWidth = 180;

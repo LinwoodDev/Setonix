@@ -5,6 +5,7 @@ import 'package:lw_file_system/lw_file_system.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:setonix/bloc/settings.dart';
 import 'package:setonix/helpers/game_mode.dart';
+import 'package:setonix/pages/home/create.dart';
 import 'package:setonix/services/file_system.dart';
 import 'package:setonix/src/generated/i18n/app_localizations.dart';
 import 'package:setonix/widgets/game_mode.dart';
@@ -24,7 +25,7 @@ class _RecentHomeViewState extends State<RecentHomeView> {
   void _updateDetailsFuture(List<RecentGameEntry> recentGames) {
     if (_recentGames == recentGames) return;
     _recentGames = recentGames;
-    _detailsFuture = _loadDetails(recentGames);
+    _detailsFuture = recentGames.isEmpty ? null : _loadDetails(recentGames);
   }
 
   Future<List<_RecentGameDetails>> _loadDetails(
@@ -154,13 +155,15 @@ class _RecentHomeViewState extends State<RecentHomeView> {
                 Padding(
                   padding: const EdgeInsetsDirectional.only(start: 36),
                   child: Text(
-                    AppLocalizations.of(context).recentGamesDescription,
+                    state.recentGames.isEmpty
+                        ? AppLocalizations.of(context).noRecentGamesDescription
+                        : AppLocalizations.of(context).recentGamesDescription,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
                 const SizedBox(height: 16),
                 if (state.recentGames.isEmpty)
-                  _RecentEmptyState()
+                  const SandboxStartTile()
                 else
                   FutureBuilder<List<_RecentGameDetails>>(
                     future: _detailsFuture,
@@ -216,30 +219,4 @@ class _RecentGameDetails {
   final PackItem<GameMode>? mode;
 
   const _RecentGameDetails({required this.entry, this.mode});
-}
-
-class _RecentEmptyState extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        children: [
-          const Icon(PhosphorIconsLight.cards, size: 42),
-          const SizedBox(height: 12),
-          Text(
-            AppLocalizations.of(context).noRecentGames,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 6),
-          Text(
-            AppLocalizations.of(context).noRecentGamesDescription,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
-      ),
-    );
-  }
 }
