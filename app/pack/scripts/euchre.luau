@@ -306,7 +306,7 @@ local function view(s, b, variant)
     local side, points = reward(s)
     b.status(teams[side] .. " score " .. points .. (points == 1 and " point." or " points."))
     if variant == "single" or s.scores[side] >= 10 then
-      b.finish(teams[side] .. " win!")
+      b.finish(teams[side] .. " win!", side == (b.viewer - 1) % 2 + 1, s.scores[(b.viewer - 1) % 2 + 1])
     else
       b.action("continue", "Next deal", function() start(s, Cards.deck()) end)
     end

@@ -73,10 +73,12 @@ List shared files in the mode JSON. For example, two card games can use the same
 
 ```json
 {
-  "libraries": ["cards.luau"],
+  "libraries": ["summary.luau", "deck.luau", "cards.luau"],
   "script": "example.luau"
 }
 ```
+
+The core pack shares `summary.luau` across all games. Blackjack and the other card games also load `deck.luau` for the standard deck, ranks and suits. Games using the common turn and seat logic load `cards.luau` next.
 
 Setonix reads the libraries in order and appends the main script. Luau runs the combined source as one chunk, so later files can use earlier `local` definitions. Avoid a top-level `return` in a library. The main script determines the namespace and storage key for all files in the chunk.
 

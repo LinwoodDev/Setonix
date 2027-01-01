@@ -1,7 +1,7 @@
 {
   "script": "bridge.luau",
   "players": { "min": 1, "max": 4, "recommended": 4 },
-  "libraries": ["cards.luau", "tricks.luau"],
+  "libraries": ["summary.luau", "deck.luau", "cards.luau", "tricks.luau"],
   "preview": "textures/games/bridge.png",
   "tables": { "": { "background": "core:grid" } },
   "markers": {

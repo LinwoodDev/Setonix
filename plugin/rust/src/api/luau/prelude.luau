@@ -1012,6 +1012,26 @@ function Setonix.toolbarAction(id, label, enabled, showInToolbar)
   }
 end
 
+-- Only accumulated milliseconds belong in a save. Clock readings are local
+-- to this host process and must never be compared across reloads.
+function Setonix.timer(milliseconds)
+  local elapsed = milliseconds or 0
+  local started
+  local function read()
+    return started and elapsed + math.floor((os.clock() - started) * 1000) or elapsed
+  end
+  return {
+    elapsed = read,
+    resume = function()
+      if not started then started = os.clock() end
+    end,
+    pause = function()
+      elapsed = read()
+      started = nil
+    end,
+  }
+end
+
 function Setonix.setToolbar(toolbar, target)
   return runtimeServer:Send({
     type = "ToolbarUpdated",

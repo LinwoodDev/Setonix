@@ -1,5 +1,6 @@
 {
   "script": "blackjack.luau",
+  "libraries": ["summary.luau", "deck.luau"],
   "players": { "min": 1, "max": 26, "recommended": 4 },
   "markers": {
     "selection": [

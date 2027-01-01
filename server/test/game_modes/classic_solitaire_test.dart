@@ -311,8 +311,28 @@ void main() {
       );
       addTearDown(game.dispose);
       await game.move(1, 0, 3, 0);
+      final result = game.state.dialogs.single;
+      expect(result.title, contains('You win!'));
+      expect(result.metrics['Moves'], '1');
+      expect(result.metrics['Points'], '625');
+      expect(result.metrics['Time'], isNotNull);
+      final saved = game.stored;
+      (saved['cards'] as Map)['elapsedMs'] = 125000;
+      final restored = await cardGame('klondike', saved: saved);
+      addTearDown(restored.dispose);
+      final summary = restored.state.dialogs.single;
+      expect(summary.metrics['Time'], '02:05');
+      await restored.event(
+        DialogCloseRequest(summary.id, GameDialogValue(const {}, 'new_deal')),
+        1,
+      );
+      expect(restored.state.dialogs, isEmpty);
+      expect(restored.round['moves'], 0);
+      expect(restored.round['elapsedMs'], 0);
+      expect(result.actions!.last.id, 'new_deal');
       expect(game.note, contains('You win'));
       await game.action(1, 'undo');
+      expect(game.state.dialogs, isEmpty);
       expect(game.cards['waste'], ['heart-king']);
       expect(game.note, isNot(contains('You win')));
     },

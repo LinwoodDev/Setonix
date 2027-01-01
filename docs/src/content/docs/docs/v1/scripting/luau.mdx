@@ -354,6 +354,36 @@ Available helpers:
 
 The flat aliases `Setonix.send`, `Setonix.process`, `Setonix.message`, `Setonix.broadcast`, `Setonix.setToolbar`, and `Setonix.toolbarAction` remain available too.
 
+## Timers and dialog metrics
+
+`Setonix.timer(milliseconds)` creates a paused timer on the host. The initial duration defaults to zero. Call `resume()` when play starts and `pause()` when the table is waiting. Repeating either call keeps the accumulated time. Save the integer returned by `elapsed()` with your script state. Restoring that value excludes time while the world was closed. A reconnect uses the existing host timer.
+
+```lua
+local timer = Setonix.timer(Setonix.storage.get("elapsedMs"))
+timer.resume()
+local function saveTime()
+  Setonix.storage.set("elapsedMs", timer.elapsed())
+end
+Setonix.events.on("world_saving", saveTime)
+Setonix.events.on("world_closing", saveTime)
+```
+
+Pass a `metrics` map to a dialog for up to 12 labeled values. Labels and values are plain strings with limits of 50 and 100 characters respectively. The script chooses the recipient, labels, units and buttons.
+
+```lua
+local function showProgress(playerId, distance)
+  Setonix.send(Setonix.server.events.dialogOpened({
+    id = "journey",
+    title = "Trip summary",
+    metrics = {
+      Distance = distance .. " km",
+      Minutes = tostring(math.floor(timer.elapsed() / 60000)),
+    },
+    actions = {{id = "view", label = "View map"}},
+  }), playerId)
+end
+```
+
 ## Illustrated dialog choices
 
 A dialog action can include a `figure` from the pack. The client draws the same sprite as the board without downloading another image. Both the picture and the label submit the action ID.

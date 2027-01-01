@@ -1,7 +1,7 @@
 {
   "script": "schnapsen.luau",
   "players": { "min": 1, "max": 2, "recommended": 2 },
-  "libraries": ["cards.luau"],
+  "libraries": ["summary.luau", "deck.luau", "cards.luau"],
   "preview": "textures/games/schnapsen.png",
   "tables": { "": { "background": "core:grid" } },
   "markers": {

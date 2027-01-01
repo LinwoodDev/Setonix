@@ -1,7 +1,7 @@
 {
   "script": "crazy_eights.luau",
   "players": { "min": 1, "max": 2, "recommended": 2 },
-  "libraries": ["cards.luau"],
+  "libraries": ["summary.luau", "deck.luau", "cards.luau"],
   "preview": "textures/games/crazy_eights.png",
   "tables": { "": { "background": "core:grid" } },
   "markers": {

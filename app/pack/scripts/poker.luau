@@ -152,7 +152,7 @@ local function settle(s, r, pot, omaha, b, seats)
   local result = #names > 1 and ("Split pot · " .. table.concat(names, " & "))
     or (winners[1] == b.viewer and "You win" or names[1] .. " wins")
   if r.live == 1 then result ..= " · Everyone else folded" end
-  b.finish(result)
+  b.finish(result, #winners == 1 and winners[1] == b.viewer)
   if r.live > 1 then
     for seat = 1, 3 do
       if results[seat] then b.status("**" .. seats[seat] .. "** · " .. results[seat]) end

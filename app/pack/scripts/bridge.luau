@@ -337,7 +337,7 @@ local function view(s, b, variant)
       local result = score(c, s.won)
       local ours = (result > 0) == (c.declarer % 2 == 1)
       local team = b.viewer == 1 and "You & North" or "South & North"
-      b.finish((ours and team or "West & East") .. " score " .. math.abs(result) .. " points.")
+      b.finish((ours and team or "West & East") .. " score " .. math.abs(result) .. " points.", ours == (b.viewer % 2 == 1), ours == (b.viewer % 2 == 1) and math.abs(result) or 0)
     else
       b.action("next", "Next trick", function()
         s.lead, s.trick = best, Setonix.collections.copy({})

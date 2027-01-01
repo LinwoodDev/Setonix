@@ -8,6 +8,7 @@ part 'dialog.mapper.dart';
 final class GameDialog with GameDialogMappable {
   final String title;
   final String id;
+  final Map<String, String> metrics;
   final List<GameDialogComponent> components;
   final List<GameDialogButton>? actions;
   final String? image;
@@ -16,6 +17,7 @@ final class GameDialog with GameDialogMappable {
     required this.id,
     required this.title,
     this.image,
+    this.metrics = const {},
     this.components = const [],
     this.actions,
   });
@@ -65,6 +67,10 @@ final class GameDialog with GameDialogMappable {
 
   bool isValid() =>
       (actions?.length ?? 1) <= 10 &&
+      metrics.length <= 12 &&
+      metrics.entries.every(
+        (e) => e.key.length <= 50 && e.value.length <= 100,
+      ) &&
       components.length <= 20 &&
       components.every((e) {
         switch (e) {

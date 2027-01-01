@@ -1,7 +1,6 @@
-import 'dart:io';
-
 import 'package:setonix_api/setonix_api.dart';
 
+import 'core_mode.dart';
 import 'script_game.dart';
 
 Future<ScriptGame> cardGame(
@@ -12,13 +11,7 @@ Future<ScriptGame> cardGame(
   bool queued = false,
   bool confirmSeats = false,
 }) async {
-  String read(String file) => File('../app/pack/$file').readAsStringSync();
-  final mode = GameModeMapper.fromJson(read('modes/$id.json'));
-  var pack = SetonixData.empty();
-  for (final name in [...mode.libraries, mode.script!]) {
-    pack = pack.setScript(name, read('scripts/$name'));
-  }
-  final code = pack.getScriptSource(mode.script!, libraries: mode.libraries)!;
+  final code = coreScript(id);
   if (state != null) {
     final initial = await ScriptGame.load(
       'math.randomseed(42)\n$code',

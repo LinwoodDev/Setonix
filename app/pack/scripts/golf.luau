@@ -45,9 +45,9 @@ local function view(s, b, variant)
     b.action("draw", "Draw", draw)
   end
   if remaining == 0 then
-    b.finish("You cleared all seven columns!")
+    b.finish("You cleared all seven columns!", true, 0)
   elseif not playable and #s.stock == 0 then
-    b.finish("No moves left. Your score is " .. remaining .. ".")
+    b.finish("No moves left. Your score is " .. remaining .. ".", false, remaining)
   elseif not playable then
     b.status("Draw to change the bottom card.")
   end

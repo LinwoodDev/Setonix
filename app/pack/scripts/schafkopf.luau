@@ -247,7 +247,7 @@ local function score(r, b)
     local won = (total >= 61) == attacking(r, b.viewer)
     local level = (r.taken == 0 or r.taken == 8) and " · Schwarz"
       or (total <= 30 or defense < 30) and " · Schneider" or ""
-    b.finish((won and "You win" or "You lose") .. level)
+    b.finish((won and "You win" or "You lose") .. level, won, attacking(r, b.viewer) and total or defense)
   end
 end
 

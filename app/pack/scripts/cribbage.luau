@@ -266,7 +266,7 @@ local function view(s, b, variant)
   end
   if #r.log > 0 then b.status(table.concat(r.log, "  \n")) end
   if r.winner then
-    b.finish(r.winner == 0 and "Tie!" or (r.winner == me and "You win!" or r.names[other] .. " wins."))
+    b.finish(r.winner == 0 and "Tie!" or (r.winner == me and "You win!" or r.names[other] .. " wins."), r.winner == me, r.scores[me])
   end
 end
 

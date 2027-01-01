@@ -140,7 +140,7 @@ Cards.play({
     b.status("**Books** · You " .. #books .. " · " .. opponent .. " " .. #theirs)
     b.status(opponent .. " hand " .. #other .. " · Stock " .. #s.stock)
     if won(s) then
-      b.finish(#books == 7 and "You won!" or (opponent .. " won."))
+      b.finish(#books == 7 and "You won!" or (opponent .. " won."), #books == 7, #books)
     elseif b.viewer == seat then
       b.status("Tap a card below the top row to ask for its rank.")
     end

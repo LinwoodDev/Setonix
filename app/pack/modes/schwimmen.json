@@ -1,7 +1,7 @@
 {
   "script": "schwimmen.luau",
   "players": { "min": 1, "max": 4, "recommended": 4 },
-  "libraries": ["cards.luau"],
+  "libraries": ["summary.luau", "deck.luau", "cards.luau"],
   "preview": "textures/games/schwimmen.png",
   "tables": { "": { "background": "core:grid" } },
   "markers": {

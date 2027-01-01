@@ -242,7 +242,7 @@ local function finish(s, b, german)
   if b.viewer == 2 then you, them = them, you end
   local opponent = Cards.human(2) and "Opponent" or "Computer"
   local winner = you == them and "Tie." or (you < them and "You win!" or (opponent .. " wins."))
-  b.finish(winner .. " Hand penalties · You " .. you .. " · " .. opponent .. " " .. them)
+  b.finish(winner .. " Hand penalties · You " .. you .. " · " .. opponent .. " " .. them, you < them, you)
 end
 
 function OpenRummy.view(s, b, german)

@@ -190,7 +190,7 @@ local function view(s, b, variant)
     for i, score in ipairs(s.scores) do
       if score == low then table.insert(winners, Tricks.seats[i]) end
     end
-    b.finish(table.concat(winners, " & ") .. (#winners == 1 and " wins" or " tie") .. " with " .. low .. " points.")
+    b.finish(table.concat(winners, " & ") .. (#winners == 1 and " wins" or " tie") .. " with " .. low .. " points.", #winners == 1 and s.scores[b.viewer] == low, s.scores[b.viewer])
   else
     b.action("continue", "Next deal", function() start(s, Cards.deck()) end)
   end

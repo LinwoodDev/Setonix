@@ -1,11 +1,12 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:setonix_api/setonix_api.dart';
 import 'package:setonix_plugin/setonix_plugin.dart';
 import 'package:test/test.dart';
 
-final script = File('../app/pack/scripts/blackjack.luau').readAsStringSync();
+import '../support/core_mode.dart';
+
+final script = coreScript('blackjack');
 
 void main() {
   setUpAll(initPluginSystem);
@@ -59,6 +60,12 @@ void main() {
     expect(game.actions(1), ['Next round', 'Rules', 'Players']);
     expect(game.actions(2), ['Next round']);
     expect(note, contains('**Dealer:** 17'));
+    final push = game.state.dialogs.first;
+    expect(push.title, 'Push');
+    expect(push.metrics['Dealer'], '17');
+    expect(push.metrics['Points'], '17');
+    expect(push.metrics['Moves'], '1');
+    expect(game.state.dialogs.last.title, 'You lose');
     expect(note, isNot(contains('hidden card')));
     expect(await game.event(NoteChanged('Blackjack', 'changed'), 1), isTrue);
     expect(await game.event(NoteRemoved('Blackjack'), 1), isTrue);
@@ -99,7 +106,14 @@ void main() {
           .enabled,
       isTrue,
     );
-    await game.action(1, 'start');
+    final summary = game.state.dialogs.first;
+    expect(summary.actions!.last.label, 'Next round');
+    await game.choose(2, summary, 'blackjack_start');
+    expect(game.round['number'], 1);
+    await game.choose(1, summary, 'blackjack_start');
+    expect(game.round['number'], 2);
+    expect(game.state.dialogs, isEmpty);
+    await game.choose(1, summary, 'blackjack_start');
     expect(game.round['number'], 2);
   });
 
@@ -321,6 +335,11 @@ void main() {
       isTrue,
     );
     expect(restored.state.data.getNote('Blackjack'), contains('Bot 2'));
+    expect(restored.state.dialogs, hasLength(2));
+    for (final (index, summary) in restored.state.dialogs.indexed) {
+      await restored.choose(index + 1, summary, 'view');
+    }
+    expect(restored.state.dialogs, isEmpty);
     await restored.action(1, 'players');
     await restored.choose(1, restored.state.dialogs.single, '0');
     expect(restored.round['bots'], 0);

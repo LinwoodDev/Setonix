@@ -222,8 +222,8 @@ local function view(s, b, variant)
   end
   if over then
     if #s.hand == 0 and #s.bot == 0 then b.finish("Draw. Both hands are empty.")
-    elseif #hand == 0 then b.finish("You win!")
-    else b.finish(multiplayer and "Your opponent wins." or "The computer wins.") end
+    elseif #hand == 0 then b.finish("You win!", true)
+    else b.finish(multiplayer and "Your opponent wins." or "The computer wins.", false) end
   elseif active ~= b.viewer then
     b.status(active == attacker and "Waiting for the attack." or "Your opponent is defending.")
   elseif b.viewer == attacker and n == 0 then

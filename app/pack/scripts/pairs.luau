@@ -62,7 +62,7 @@ local function view(s, b)
   end
   b.status("**" .. (12 - left / 2) .. " of 12 pairs** · " .. s.flips .. " attempts")
   if left == 0 then
-    b.finish("All pairs found in " .. s.flips .. " attempts!")
+    b.finish("All pairs found in " .. s.flips .. " attempts!", true)
   elseif s.second then
     b.action("resolve", match and "Collect pair" or "Turn over", resolve)
     b.status(match and "A match! Collect the pair and go again." or "No match. Turn both cards back over.")

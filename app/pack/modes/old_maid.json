@@ -1,7 +1,7 @@
 {
   "script": "old_maid.luau",
   "players": { "min": 1, "max": 4, "recommended": 4 },
-  "libraries": ["cards.luau"],
+  "libraries": ["summary.luau", "deck.luau", "cards.luau"],
   "preview": "textures/games/old_maid.png",
   "tables": { "": { "background": "core:grid" } },
   "markers": {

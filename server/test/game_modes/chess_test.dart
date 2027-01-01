@@ -1,13 +1,14 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:setonix_api/setonix_api.dart';
 import 'package:setonix_plugin/setonix_plugin.dart';
 import 'package:test/test.dart';
 
+import '../support/core_mode.dart';
+
 import '../support/script_game.dart';
 
-final script = File('../app/pack/scripts/chess.luau').readAsStringSync();
+final script = coreScript('chess');
 final rules = script.split('-- Mode integration.').first;
 const fixtures = r'''
 local function fen(text)
@@ -541,6 +542,13 @@ void main() {
     }
     expect(game.match['result'], 'Black wins by checkmate.');
     expect(game.buttons(1), ['chess_rematch']);
+    final results = game.state.dialogs;
+    expect(results, hasLength(2));
+    expect(results.first.title, 'Black wins by checkmate.');
+    expect(results.last.title, contains('You win!'));
+    expect(results.last.metrics['Moves'], '4');
+    expect(results.last.metrics['Time'], isNotNull);
+    expect(results.last.metrics, isNot(contains('Points')));
     expect(game.buttons(3), isEmpty);
     const e1 = VectorDefinition(5, 8);
     for (final toolbar in game.toolbars.values) {
@@ -550,11 +558,14 @@ void main() {
     final before = jsonEncode(game.position);
     await game.drag(1, 'e2e4');
     await game.action(3, 'chess_rematch');
-    await game.action(1, 'chess_rematch');
+    await game.answer(1, 'chess_rematch', dialogId: results.last.id);
+    expect(game.buttons(1), ['chess_rematch']);
+    await game.answer(1, 'chess_rematch', dialogId: results.first.id);
     expect(game.buttons(1), isEmpty);
     expect(game.state.data.getNote('Chess'), contains('Waiting'));
     expect(jsonEncode(game.position), before);
-    await game.action(2, 'chess_rematch');
+    await game.answer(2, 'chess_rematch', dialogId: results.last.id);
+    expect(game.state.dialogs, isEmpty);
     expect(game.match['phase'], 'playing');
     expect(game.board, hasLength(32));
     expect(game.position['rights'], 'KQkq');
@@ -591,6 +602,21 @@ void main() {
     expect(game.match['offer'], isNull);
   });
 
+  test(
+    'hot-seat results name the winning side and allow one rematch vote',
+    () async {
+      final game = await ScriptGame.load(script, ids: [1]);
+      addTearDown(game.dispose);
+      await game.action(1, 'chess_resign');
+      await game.answer(1, 'resign');
+      expect(game.dialog.title, 'Black wins by resignation.');
+      await game.answer(1, 'chess_rematch');
+      expect(game.state.dialogs, isEmpty);
+      expect(game.match['phase'], 'playing');
+      expect(game.match['elapsedMs'], 0);
+    },
+  );
+
   test('hot-seat decisions require a fresh confirmation', () async {
     final game = await ScriptGame.load(script, ids: [1]);
     addTearDown(game.dispose);
@@ -608,7 +634,8 @@ void main() {
     expect(game.match['phase'], 'playing');
     await game.answer(1, 'accept');
     expect(game.match['result'], 'Draw by agreement.');
-    await game.action(1, 'chess_rematch');
+    expect(game.dialog.title, 'Draw by agreement.');
+    await game.answer(1, 'chess_rematch');
     expect(game.match['phase'], 'playing');
   });
 

@@ -57,7 +57,9 @@ local function finish(r, winner)
   elseif not r.six and r.points[winner] < 66 then
     award = 1
   end
-  r.result = (winner == r.viewer and "You win!" or r.names[winner] .. " wins.") .. " "
+  r.victory = winner == r.viewer
+  r.award = r.victory and award or 0
+  r.result = (r.victory and "You win!" or r.names[winner] .. " wins.") .. " "
     .. award .. (award == 1 and " game point." or " game points.")
 end
 
@@ -258,7 +260,7 @@ local function view(s, b, variant)
   b.status(stock .. (open(r) and " · Free play" or " · Must follow and beat if able"))
   if r.swap then b.status(r.swap) end
   if r.mate then b.status(r.names[r.lead] .. " declared " .. r.bonus .. " with " .. Cards.label(r.mate) .. ".") end
-  if r.result then return b.finish(r.result) end
+  if r.result then return b.finish(r.result, r.victory, r.award) end
   if b.viewer ~= r.turn then
     b.status(r.winner and "Opponent won trick " .. r.number .. "." or "Waiting for opponent.")
     return

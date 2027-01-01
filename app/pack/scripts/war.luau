@@ -105,8 +105,8 @@ local function view(s, b, variant)
       or "Tap your pile on the left to reveal both cards.")
   end
   if over(s) then
-    if mine == 52 then b.finish("You won all 52 cards!")
-    elseif other == 52 then b.finish(multiplayer and "Your opponent won all 52 cards." or "The computer won all 52 cards.")
+    if mine == 52 then b.finish("You won all 52 cards!", true)
+    elseif other == 52 then b.finish(multiplayer and "Your opponent won all 52 cards." or "The computer won all 52 cards.", false)
     elseif #s.pot == 52 then b.finish("Draw. Both sides ran out in a tie.")
     else b.finish("Draw after " .. limit .. " battles.") end
     return

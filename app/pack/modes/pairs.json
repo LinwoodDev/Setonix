@@ -1,7 +1,7 @@
 {
   "script": "pairs.luau",
   "players": { "min": 1, "recommended": 2 },
-  "libraries": ["cards.luau"],
+  "libraries": ["summary.luau", "deck.luau", "cards.luau"],
   "preview": "textures/games/pairs.png",
   "tables": { "": { "background": "core:grid" } },
   "markers": {

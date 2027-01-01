@@ -161,6 +161,13 @@ void main() {
       addTearDown(game.dispose);
       for (final count in [12, 10]) {
         if (count == 10) {
+          final summary = game.state.dialogs.single;
+          expect(summary.metrics['Moves'], '12');
+          await game.event(
+            DialogCloseRequest(summary.id, GameDialogValue(const {}, 'view')),
+            1,
+          );
+          expect(game.state.dialogs, isEmpty);
           await game.action(1, 'rules');
           await game.event(
             DialogCloseRequest(

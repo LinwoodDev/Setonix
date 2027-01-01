@@ -55,7 +55,7 @@ Cards.play({
     return "Build the four foundations at top right from ace to king by suit. "
       .. "Drag a card or tap a source and destination. Build columns downward in alternating colors. "
       .. "Choose the first card of a run to move it together. Only kings can start empty columns. "
-      .. "You can bring a foundation card back down.\n\nTap the stock to draw "
+      .. "Score 10 points per card on a foundation and 5 per hidden card revealed. You can bring a foundation card back down.\n\nTap the stock to draw "
       .. (variant == "three" and "up to three cards" or "one card")
       .. ". Only the top waste card can play. Recycle the waste as often as you like."
   end,

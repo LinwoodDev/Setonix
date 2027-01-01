@@ -1,7 +1,7 @@
 {
   "script": "pyramid.luau",
   "players": { "min": 1, "max": 1 },
-  "libraries": ["cards.luau"],
+  "libraries": ["summary.luau", "deck.luau", "cards.luau"],
   "preview": "textures/games/pyramid.png",
   "tables": { "": {} },
   "markers": {

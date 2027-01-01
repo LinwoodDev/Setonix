@@ -266,7 +266,7 @@ end
 -- Mode integration.
 local StorageKey = "chess.match"
 local NoteName = "Chess"
-local Match
+local Match, Timer
 local TableRef
 local Rendered = {}
 local Departed = {}
@@ -334,11 +334,20 @@ local function render(initialCells)
     end
   end end
 end
-local function finish(result)
+local function finish(result, winner)
+  Timer.pause()
+  Match.elapsedMs = Timer.elapsed()
   closeDialogs()
   Match.phase, Match.result, Match.pending, Match.offer = "finished", result, nil, nil
   Match.votes = {}
   Setonix.server.broadcast(result)
+  for _, id in ipairs(online()) do
+    if participant(id) then
+      local won = winner and owns(id, winner) and not Match.hotseat
+      Summary.show(id, won and Summary.winTitle or result, #Match.history, Match.elapsedMs,
+        {id = "chess_rematch", label = "Rematch"})
+    end
+  end
 end
 -- A player can declare a legal intended move without playing it. Show one
 -- qualifying move in the confirmation, and only search when a claim is near.
@@ -389,7 +398,9 @@ local function adjudicate()
   if Match.phase ~= "playing" then return end
   Claim = nil
   if #moves == 0 then
-    finish(check and (colorName(other(position.turn)) .. " wins by checkmate.") or "Draw by stalemate.")
+    local winner = check and other(position.turn)
+    if winner then finish(colorName(winner) .. " wins by checkmate.", winner)
+    else finish("Draw by stalemate.") end
   elseif Chess.insufficient(position) then finish("Draw by insufficient material.")
   elseif (Match.repetitions[Chess.key(position)] or 0) >= 5 then finish("Draw by fivefold repetition.")
   elseif position.halfmove >= 150 then finish("Draw by the seventy-five-move rule.")
@@ -500,6 +511,9 @@ local function rematch(id)
   if Match.phase ~= "finished" or not participant(id) then return end
   Match.votes[tostring(id)] = true
   if Match.seats.w and Match.seats.b and Match.votes[tostring(Match.seats.w)] and Match.votes[tostring(Match.seats.b)] then
+    Summary.clear()
+    Timer = Setonix.timer()
+    Match.elapsedMs = 0
     Match.position = Chess.new()
     Match.phase, Match.result, Match.pending, Match.offer = "playing", nil, nil, nil
     Match.history, Match.votes = {}, {}
@@ -541,6 +555,7 @@ local function toolbarChanged(previous, actions, moves)
 end
 refresh = function(excluded)
   reconcile(excluded)
+  if Match.phase == "playing" and bothSeated() then Timer.resume() else Timer.pause() end
   local position = Match.position
   for _, id in ipairs(online(excluded)) do
     local active = Match.phase == "playing" and owns(id, position.turn) and bothSeated()
@@ -582,6 +597,10 @@ local function action(handler)
     if handler(event) ~= false or seatsChanged then refresh() end
   end, ActionLock)
 end
+Summary.listen(ActionLock, function(id)
+  rematch(id)
+  refresh()
+end)
 local function resign(id)
   if Match.phase ~= "playing" or not participant(id) then return end
   local color = playerColor(id)
@@ -591,7 +610,7 @@ local function resign(id)
     if string.sub(piece, 1, 1) == winner and string.sub(piece, 2) ~= "k" then canMate = true; break end
   end
   if not canMate then finish("Draw by resignation: the opponent cannot checkmate."); return end
-  finish(colorName(other(color)) .. " wins by resignation.")
+  finish(colorName(winner) .. " wins by resignation.", winner)
 end
 for name, handler in pairs({
   white = function(event) join(event.source, "w") end,
@@ -666,10 +685,14 @@ Setonix.events.on("user_left", function(event)
   if ActionLock.busy then return end
   refresh(event.player.id)
 end)
-Setonix.events.on("world_saving", save)
+local function checkpoint()
+  Match.elapsedMs = Timer.elapsed()
+  save()
+end
+Setonix.events.on("world_saving", checkpoint)
 Setonix.events.on("world_closing", function()
   closeDialogs()
-  save()
+  checkpoint()
   TableRef:setBounds(Match.previousMin, Match.previousMax)
   Setonix.server.setToolbar({editable = true})
 end)
@@ -708,6 +731,7 @@ else
     previousMax = maximum and {x = maximum.x, y = maximum.y},
   }
 end
+Timer = Summary.timer(Match.elapsedMs)
 TableRef = Setonix.tables.get(Match.tableName)
 TableRef:setBounds({x = 0, y = 0}, {x = 9, y = 9})
 local initialKey = Chess.key(Match.position)

@@ -148,7 +148,8 @@ local function view(s, b, variant)
       if high == 32 and points < 32 or high < 32 and points == low then table.insert(losses, name(i)) end
     end
     b.finish(low == high and "All hands tie." or
-      ((high == 32 and "Feuer! " or "") .. "Lost this deal · " .. table.concat(losses, ", ")))
+      ((high == 32 and "Feuer! " or "") .. "Lost this deal · " .. table.concat(losses, ", ")),
+      low ~= high and not table.find(losses, name(b.viewer)))
     return
   end
   b.status("**Your score · " .. score(hand, variant) .. "**  ·  Stock " .. #s.stock)

@@ -270,7 +270,7 @@ local function view(s, b, variant)
   if s.phase == "done" then
     local yours, theirs = score(player), score(opponent)
     local result = yours == theirs and "Tie" or (yours > theirs and "You win" or other .. " wins")
-    b.finish(result .. " · You " .. yours .. " · " .. other .. " " .. theirs)
+    b.finish(result .. " · You " .. yours .. " · " .. other .. " " .. theirs, yours > theirs, yours)
   elseif not active then
     b.status("Waiting for your opponent.")
   elseif s.phase == "draw" then

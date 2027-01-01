@@ -90,6 +90,8 @@ In a trick, each active seat plays one card. Follow the suit led when possible. 
 
 ## Solitaire
 
+The end-of-round dialog shows moves, elapsed time and points for games that keep score. **View board** leaves the final position in place. A new deal resets these counters.
+
 In column games, cards overlap so you can see the exposed ranks. To move a run in Klondike, FreeCell or Spider, select the exposed rank of its first card, then choose a destination. **Undo** takes back your last action during the current session.
 
 Each game sets the direction of its piles. In **Sandbox**, select an editable cell and open **Merge**. Choose **Stacked** and use **Stack from** to set the starting edge of that pile.
@@ -100,7 +102,7 @@ Each game sets the direction of its piles. In **Sandbox**, select an editable ce
 | Elevens | Clear pairs totaling 11 or tap a jack, queen and king in any order. Aces count as one. Clear all 52 cards. |
 | FreeCell | Build four suits from ace to king. Store a card in each free cell. Spare cells and columns let you move longer runs. Build down in alternating colors or choose **Same suit**. |
 | Golf | Clear the seven columns by playing a bottom card one rank above or below the waste. Draw when stuck. **Wrap kings and aces** also connects those two ranks. |
-| Klondike | Build four suits from ace to king. Move descending runs in alternating colors. Only kings start empty columns. Tap the stock to draw one card by default. **Draw three** fans out up to three cards. Only the top waste card can play. Recycle the waste as often as needed. |
+| Klondike | Build four suits from ace to king. Move descending runs in alternating colors. Only kings start empty columns. Tap the stock to draw one card by default. **Draw three** fans out up to three cards. Only the top waste card can play. Recycle the waste as often as needed. Each card on a foundation is worth 10 points and each revealed face-down card is worth 5. |
 | Poker Squares | Place each card in an empty square. Each of the five rows and five columns scores as a poker hand. Aim for 75 points. |
 | Pyramid | Remove free pairs totaling 13 or tap a king on its own. A card is free when both cards covering it are gone. Use the top waste card too. You get one pass through the stock. |
 | Spider | Build down in any suit. Move a run together when it shares a suit. Fill empty columns before dealing a row. Complete eight king-to-ace runs. Choose one, two or four suits. |

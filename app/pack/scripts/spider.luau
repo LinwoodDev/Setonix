@@ -76,7 +76,7 @@ local function view(s, b)
   for i, suit in ipairs(s.complete) do b.card(i + 1, 0, suit .. "-king") end
   b.status("**" .. #s.complete .. " of 8 runs** · " .. (#s.stock / 10) .. " deals left")
   if #s.complete == 8 then
-    b.finish("All eight runs complete. You win!")
+    b.finish("All eight runs complete. You win!", true)
     return
   end
   local playable, full = false, true
@@ -113,7 +113,7 @@ local function view(s, b)
       end
     end
   end
-  if not playable then b.finish("No moves left. Try a new deal.") end
+  if not playable then b.finish("No moves left. Try a new deal.", false) end
 end
 
 Cards.play({

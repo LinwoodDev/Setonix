@@ -144,8 +144,8 @@ local function view(s, b, variant)
   for i, card in ipairs(hand) do
     b.card((i - 1) % 8, 1 + math.floor((i - 1) / 8), card)
   end
-  if #hand == 0 then return b.finish("You win! Your hand is empty.") end
-  if #other == 0 then return b.finish(opponent .. " played the last card and wins.") end
+  if #hand == 0 then return b.finish("You win! Your hand is empty.", true) end
+  if #other == 0 then return b.finish(opponent .. " played the last card and wins.", false) end
 
   if s.choosing then
     if b.viewer ~= seat then return b.status("Waiting for the suit choice.") end
@@ -164,7 +164,7 @@ local function view(s, b, variant)
   if #s.stock == 0 and not choice(s, hand, mau) and not choice(s, other, mau) then
     local mine, theirs = points(hand, mau), points(other, mau)
     local result = mine == theirs and "Tie." or (mine < theirs and "You win!" or (opponent .. " wins."))
-    return b.finish("Both blocked. You " .. mine .. " · " .. opponent .. " " .. theirs .. " points. " .. result)
+    return b.finish("Both blocked. You " .. mine .. " · " .. opponent .. " " .. theirs .. " points. " .. result, mine < theirs, mine)
   end
   if b.viewer ~= seat then return end
   if choice(s, hand, mau) then

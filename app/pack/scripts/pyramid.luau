@@ -79,9 +79,9 @@ local function view(s, b)
   end
   b.status("**" .. remaining .. "** left in the pyramid · **" .. #s.stock .. "** draws left")
   if remaining == 0 then
-    b.finish("You cleared the pyramid!")
+    b.finish("You cleared the pyramid!", true)
   elseif not playable and #s.stock == 0 then
-    b.finish("No moves left. You cleared " .. (28 - remaining) .. " of 28 cards.")
+    b.finish("No moves left. You cleared " .. (28 - remaining) .. " of 28 cards.", false)
   elseif not playable then
     b.status("Draw a card to look for a partner.")
   end

@@ -300,7 +300,8 @@ local function score(r)
     end
   end
   r.score = won and value or -2 * value
-  r.result = (won == (r.solo == r.viewer) and "You win!" or "You lose.") .. (r.overbid and " Overbid." or "")
+  r.victory = won == (r.solo == r.viewer)
+  r.result = (r.victory and "You win!" or "You lose.") .. (r.overbid and " Overbid." or "")
 end
 
 local function play(r)
@@ -418,7 +419,7 @@ local function view(s, b, variant)
     if prompt then b.status(prompt) end
     if #r.log > 0 then b.status(table.concat(r.log, " · ", math.max(1, #r.log - 5))) end
   end
-  if r.result then return b.finish(r.result) end
+  if r.result then return b.finish(r.result, r.victory, r.solo == r.viewer and r.score or nil) end
   if b.viewer ~= r.turn then return end
   for _, option in ipairs(r.options) do
     local id = option[1]

@@ -136,7 +136,9 @@ void main() {
       await game.plugin.collectState();
       final restored = await cardGame(id, saved: game.stored);
       addTearDown(restored.dispose);
-      expect(restored.round, original);
+      expect(game.round['elapsedMs'], greaterThanOrEqualTo(0));
+      expect(game.round, {...original, 'elapsedMs': game.round['elapsedMs']});
+      expect(restored.round, game.round);
       expect(restored.state.table.cells, table.cells);
       if (original['variant'] != null) {
         await restored.action(1, 'rules');

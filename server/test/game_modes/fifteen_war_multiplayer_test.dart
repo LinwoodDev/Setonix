@@ -51,6 +51,23 @@ void main() {
       await pick(2, '6');
       expect(game.noteFor(2), contains('You made 15!'));
       expect(game.note, contains('Your opponent made 15.'));
+      final dialogs = game.state.dialogs;
+      expect(dialogs, hasLength(2));
+      final winner = dialogs.singleWhere((d) => d.title.contains('You win!'));
+      final host = dialogs.singleWhere(
+        (d) => d.title.contains('Your opponent'),
+      );
+      expect(winner.metrics['Points'], '15');
+      expect(winner.metrics['Moves'], '6');
+      expect(winner.metrics['Time'], host.metrics['Time']);
+      expect(winner.actions!.single.id, 'view');
+      expect(host.actions!.last.id, 'new_deal');
+      await game.event(
+        DialogCloseRequest(winner.id, GameDialogValue(const {}, 'new_deal')),
+        2,
+      );
+      expect(game.state.dialogs.single.id, host.id);
+      expect(game.cards['bot'], hasLength(3));
       final end = game.cards;
       await pick(1, '7');
       expect(game.cards, end);

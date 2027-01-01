@@ -116,7 +116,7 @@ local function view(s, b, variant)
   if not neighbour(hands, last) then
     local odd = Cards.label(hands[last][1])
     if last ~= b.viewer then b.card(0, 0, hands[last][1]) end
-    b.finish(last == b.viewer and ("You lose with " .. odd .. ".") or (name(last) .. " loses with " .. odd .. ". You are safe!"))
+    b.finish(last == b.viewer and ("You lose with " .. odd .. ".") or (name(last) .. " loses with " .. odd .. ". You are safe!"), last ~= b.viewer)
     return
   end
   if b.viewer ~= actor then

@@ -196,7 +196,7 @@ local function settle(s, b)
     .. " · " .. opponent .. " " .. (knocked and other or score))
   if not Cards.human(2) then b.status("Computer hand · " .. labels(s.bot)) end
   local won = player == (b.viewer == 1)
-  b.finish(reason .. " · " .. (won and "You win " or (opponent .. " wins ")) .. (bonus + math.abs(score - other)) .. " points.")
+  b.finish(reason .. " · " .. (won and "You win " or (opponent .. " wins ")) .. (bonus + math.abs(score - other)) .. " points.", won, won and bonus + math.abs(score - other) or 0)
 end
 
 local function view(s, b)

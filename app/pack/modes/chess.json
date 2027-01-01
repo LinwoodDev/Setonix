@@ -1,5 +1,6 @@
 {
   "script": "chess.luau",
+  "libraries": ["summary.luau"],
   "players": { "min": 2, "max": 2 },
   "markers": {
     "selection": [

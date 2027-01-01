@@ -158,7 +158,68 @@ class _GameDialogContentState extends State<_GameDialogContent> {
     );
   }
 
+  Widget _metrics() {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceAround,
+        spacing: 16,
+        runSpacing: 12,
+        children: [
+          for (final entry in widget.dialog.metrics.entries)
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(entry.value, style: theme.textTheme.titleLarge),
+                Text(entry.key, style: theme.textTheme.labelMedium),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _choiceDialog(List<GameDialogButton> choices, Widget cancel) {
+    if (widget.dialog.metrics.isNotEmpty) {
+      final reduced = MediaQuery.disableAnimationsOf(context);
+      return TweenAnimationBuilder<double>(
+        key: ValueKey(widget.dialog.id),
+        tween: Tween(begin: 0, end: 1),
+        duration: reduced ? Duration.zero : const Duration(milliseconds: 350),
+        curve: const Interval(0.3, 1, curve: Curves.easeOutCubic),
+        builder: (context, t, child) => Opacity(
+          opacity: t,
+          child: Stack(
+            children: [
+              ModalBarrier(
+                color: Colors.black54,
+                onDismiss: () => submitValue(),
+                semanticsLabel: AppLocalizations.of(context).cancel,
+              ),
+              Center(
+                child: Transform.scale(scale: 0.94 + t * 0.06, child: child),
+              ),
+            ],
+          ),
+        ),
+        child: AlertDialog(
+          scrollable: true,
+          title: Text(widget.dialog.title, textAlign: TextAlign.center),
+          content: SizedBox(width: 320, child: _metrics()),
+          actions: choices.isEmpty
+              ? [cancel]
+              : [
+                  for (final choice in choices)
+                    _action(choice, compact: true, tile: false),
+                ],
+        ),
+      );
+    }
     final tiles = choices.length > 1 && choices.every((c) => c.figure != null);
     final buttons = [
       for (final choice in choices) _action(choice, compact: true, tile: tiles),
@@ -249,6 +310,7 @@ class _GameDialogContentState extends State<_GameDialogContent> {
                       return Column(
                         children: [
                           if (isMobile && header != null) header,
+                          if (dialog.metrics.isNotEmpty) _metrics(),
                           Card.filled(
                             child: Padding(
                               padding: const EdgeInsets.all(12),

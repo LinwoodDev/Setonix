@@ -1,3 +1,3 @@
 {
-  "globals": ["Cards", "OpenRummy", "Patience", "PokerHands", "Tricks"]
+  "globals": ["Cards", "Summary", "OpenRummy", "Patience", "PokerHands", "Tricks"]
 }

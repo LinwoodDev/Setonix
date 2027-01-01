@@ -1,7 +1,7 @@
 {
   "script": "klondike.luau",
   "players": { "min": 1, "max": 1 },
-  "libraries": ["cards.luau", "patience.luau"],
+  "libraries": ["summary.luau", "deck.luau", "cards.luau", "patience.luau"],
   "preview": "textures/games/klondike.png",
   "tables": { "": {} },
   "markers": {

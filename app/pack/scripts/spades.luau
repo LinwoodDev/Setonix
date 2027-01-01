@@ -149,7 +149,7 @@ local function view(s, b, variant)
     if us == them then b.finish("Tied deal.")
     else
       local team = b.viewer == 1 and "You and North" or "South and North"
-      b.finish((us > them and team or "West and East") .. " win!")
+      b.finish((us > them and team or "West and East") .. " win!", (us > them) == (b.viewer % 2 == 1), b.viewer % 2 == 1 and us or them)
     end
   else
     b.action("continue", "Next deal", function() start(s, Cards.deck()) end)

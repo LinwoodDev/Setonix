@@ -2,39 +2,11 @@
 
 -- Shared by the card modes. A view describes the visible cards and their legal
 -- inputs together. Only the current view can change the authoritative round.
-local Cards = {}
-local deck, ranks, suits, labels = {}, {}, {}, {}
-local symbols = {heart = "♥", diamond = "♦", club = "♣", spade = "♠"}
-for _, suit in ipairs({"heart", "diamond", "club", "spade"}) do
-  for i, name in ipairs({"ace", "2", "3", "4", "5", "6", "7", "8", "9", "10", "jack", "queen", "king"}) do
-    local card = suit .. "-" .. name
-    table.insert(deck, card)
-    ranks[card], suits[card] = i, suit
-    labels[card] = (tonumber(name) and name or string.upper(string.sub(name, 1, 1))) .. symbols[suit]
-  end
-end
-
-function Cards.rank(card) return ranks[card] end
-function Cards.suit(card) return suits[card] end
-function Cards.label(card) return labels[card] end
-function Cards.isCard(card) return ranks[card] ~= nil end
-function Cards.deck() return Setonix.collections.shuffle(deck) end
 
 -- Seat order is fixed for the duration of a deal, including during replay.
 local humans = 1
 function Cards.human(seat)
   return type(seat) == "number" and seat % 1 == 0 and seat >= 1 and seat <= humans
-end
-
-function Cards.isPile(pile, limit, seen)
-  if type(pile) ~= "table" or #pile > (limit or 52) then return false end
-  seen = seen or {}
-  for i, card in pairs(pile) do
-    if type(i) ~= "number" or i < 1 or i > #pile or i % 1 ~= 0
-      or not Cards.isCard(card) or seen[card] then return false end
-    seen[card] = true
-  end
-  return true
 end
 
 -- Arrays restored from JSON can have a protected metatable.
@@ -77,7 +49,9 @@ local function board(game, session, players, viewer)
   end
   function b.mark(x, y, marker) b.marks[key(x, y)] = marker end
   function b.status(text) table.insert(b.lines, text) end
-  function b.finish(text) b.result = text end
+  function b.finish(text, won, points)
+    b.result = {message = text, won = won, points = points}
+  end
   function b.award()
     local id = tostring(session.turn)
     session.scores[id] = (session.scores[id] or 0) + 1
@@ -93,7 +67,7 @@ local function board(game, session, players, viewer)
   game.view(session.state, b, session.variant)
   if b.result then
     b.buttons, b.actions, b.moves, b.taps = {}, {}, {}, {}
-    table.insert(b.lines, 1, "**" .. b.result .. "**")
+    table.insert(b.lines, 1, "**" .. b.result.message .. "**")
   end
   return b
 end
@@ -106,6 +80,7 @@ function Cards.play(game)
   local view, selection, previous, rosterChanged
   local faces = {}
   local session = Setonix.storage.get("cards")
+  local timer
   local host, seats, paused, exposed = nil, {}, false, false
   local confirmSeats = false
   local variants, defaultVariant = {}, nil
@@ -168,6 +143,10 @@ function Cards.play(game)
     if type(saved) ~= "table" or saved.version ~= 1 or saved.game ~= game.title
       or type(saved.scores) ~= "table" or type(saved.state) ~= "table"
       or (saved.turn ~= nil and type(saved.turn) ~= "number") then return false end
+    for _, value in ipairs({saved.moves or 0, saved.elapsedMs or 0}) do
+      if type(value) ~= "number" or value < 0 or value > 1e12 then return false end
+    end
+    if saved.moves and saved.moves % 1 ~= 0 then return false end
     for id, points in pairs(saved.scores) do
       if not tonumber(id) or type(points) ~= "number" or points < 0 then return false end
     end
@@ -194,6 +173,7 @@ function Cards.play(game)
   end
 
   local function deal(variant, bots)
+    Summary.clear()
     if game.seats then
       local ids = participants()
       humans = bots and game.seats - bots or math.clamp(#ids, 1, game.seats)
@@ -209,14 +189,28 @@ function Cards.play(game)
       for i = 1, game.seats do keep(seats[i]) end
       seats, paused, exposed, confirmSeats = reserved, false, false, false
     end
-    session = {version = 1, game = game.title, scores = {}, variant = variant, bots = bots,
+    timer = Setonix.timer()
+    session = {version = 1, moves = 0, elapsedMs = 0, game = game.title, scores = {}, variant = variant, bots = bots,
       humans = game.seats and humans or nil,
       state = game.deal(Cards.deck(), variant)}
     if game.seats and humans > 1 then session.exposed = false end
     selection, previous = nil, nil
   end
 
-  local function save() Setonix.storage.set("cards", session) end
+  local function save()
+    Setonix.storage.set("cards", session)
+  end
+
+  local function checkpoint()
+    session.elapsedMs = timer.elapsed()
+    save()
+  end
+
+  local function updateTimer(playing)
+    if playing then timer.resume() else timer.pause() end
+    if not playing then session.elapsedMs = timer.elapsed() end
+    if not view.result then Summary.clear() end
+  end
 
   local function cell(index)
     return field:cell(index % game.width, math.floor(index / game.width))
@@ -266,7 +260,7 @@ function Cards.play(game)
 
   -- Keep the local host's hand out of join snapshots too. A private board
   -- travels only in its owner's targeted toolbar alongside the legal moves.
-  local function sendView(id, personal, actions, controls)
+  local function sendView(id, personal, actions, controls, outcome)
     local boardHints = controls or {table = field.name, moves = {}}
     boardHints.stacks = game.stacks
     if personal then
@@ -285,6 +279,13 @@ function Cards.play(game)
       }
     end
     Setonix.player(id):setToolbar({editable = false, actions = actions, boardHints = boardHints})
+    if not outcome then return end
+    local replay
+    for _, action in ipairs(actions) do
+      if action.id == "new_deal" then replay = action end
+    end
+    Summary.show(id, outcome.won and Summary.winTitle or outcome.message,
+      session.moves, session.elapsedMs, replay, outcome.points and {Points = tostring(outcome.points)})
   end
 
   local function releaseSeat(i)
@@ -342,6 +343,7 @@ function Cards.play(game)
     view = views[actor]
     session.turn = seats[actor]
     if waiting then session.turn, selection = nil, nil end
+    updateTimer(not waiting and not view.result)
     project(backs)
     local bots = game.seats - humans
     local summary = count .. "/" .. humans .. " humans · " .. bots .. (bots == 1 and " bot" or " bots")
@@ -362,7 +364,8 @@ function Cards.play(game)
         table.insert(buttons, Setonix.toolbarAction("new_deal", session.variant == "match" and "New match" or "New deal"))
       end
       if active then view.controls = buttons end
-      sendView(id, not waiting and personal or nil, buttons, active and hints() or nil)
+      sendView(id, not waiting and personal or nil, buttons, active and hints() or nil,
+        not waiting and personal and personal.result or nil)
       local lines = {"# " .. game.title, (variant and "**" .. variant .. "** · " or "") .. summary}
       if paused then
         table.insert(lines, "A player left. The host can start a new deal to reassign seats.")
@@ -399,9 +402,11 @@ function Cards.play(game)
     if not view.result and #ids > 1 then view.status("**Player " .. session.turn .. " to play**") end
     -- Preserve the final standings even after the players leave the table.
     if view.result and game.competitive and not session.finalists then session.finalists = ids end
+    updateTimer(#ids > 0 and not view.result)
+    local leaders, best = {}, -1
     local seats = session.finalists or ids
     if game.competitive and #seats > 1 then
-      local scores, leaders, best = {}, {}, -1
+      local scores = {}
       for _, id in ipairs(seats) do
         local points = session.scores[tostring(id)] or 0
         table.insert(scores, "Player " .. id .. " · " .. points)
@@ -429,7 +434,16 @@ function Cards.play(game)
     local controls = hints()
     for _, id in ipairs(ids) do
       local active = id == session.turn
-      sendView(id, nil, active and view.buttons or {}, active and controls or nil)
+      local result = view.result
+      if result and game.competitive then
+        result = table.clone(result)
+        result.points = session.scores[tostring(id)] or 0
+        if #seats > 1 then
+          result.won = #leaders == 1 and leaders[1] == tostring(id)
+          result.message = (#leaders == 1 and "Winner · " or "Tied · ") .. table.concat(leaders, ", ")
+        end
+      end
+      sendView(id, nil, active and view.buttons or {}, active and controls or nil, result)
     end
     Setonix.notes.set(game.title, "# " .. game.title .. "\n\n"
       .. table.concat(view.lines, "\n\n") .. "\n\n## Rules\n\n" .. rulesText())
@@ -529,7 +543,15 @@ function Cards.play(game)
     if game.undo and event.actionId ~= "undo" and event.actionId ~= "new_deal" then
       before = snapshot(session.state)
     end
+    local round = session
     local committed = callback()
+    if session == round and committed ~= false then
+      if event.actionId == "undo" then
+        session.moves = math.max(0, session.moves - 1)
+      elseif event.actionId ~= "continue" and event.actionId ~= "next" then
+        session.moves += 1
+      end
+    end
     if before and committed ~= false then
       if game.clearSelection then game.clearSelection(before) end
       previous = before
@@ -559,6 +581,10 @@ function Cards.play(game)
   end
   Setonix.events.on("dialog_close_request", function(event)
     if dialog and event.id == dialog.id then guarded(event) end
+  end)
+  Summary.listen(lock, function(id)
+    input({source = id, actionId = "new_deal"})
+    flushRoster()
   end)
   Setonix.events.block({
     "objects_spawned", "objects_removed", "cell_hide_changed", "cell_rotated", "object_index_changed",
@@ -593,10 +619,10 @@ function Cards.play(game)
     end
     presence(id, true)
   end)
-  Setonix.events.on("world_saving", save)
+  Setonix.events.on("world_saving", checkpoint)
   Setonix.events.on("world_closing", function()
     closeRules()
-    save()
+    checkpoint()
     field:setBounds(minimum, maximum)
     Setonix.server.setToolbar({editable = true})
   end)
@@ -604,9 +630,11 @@ function Cards.play(game)
   local ok, restored = pcall(valid, session)
   if not ok or not restored then
     deal(defaultVariant)
-  elseif game.seats and humans > 1 then
-    -- Only a known unopened table may resume without seat confirmation.
-    confirmSeats = session.exposed ~= false
+  else
+    session.moves = session.moves or 0
+    session.elapsedMs = session.elapsedMs or 0
+    timer = Summary.timer(session.elapsedMs)
+    confirmSeats = game.seats and humans > 1 and session.exposed ~= false
   end
   field:setBounds({x = 0, y = 0}, {x = game.width - 1, y = game.height - 1})
   -- Clear any obsolete cards from a previous save, even when replacing a

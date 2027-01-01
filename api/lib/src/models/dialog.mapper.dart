@@ -35,6 +35,13 @@ class GameDialogMapper extends ClassMapperBase<GameDialog> {
     _$image,
     opt: true,
   );
+  static Map<String, String> _$metrics(GameDialog v) => v.metrics;
+  static const Field<GameDialog, Map<String, String>> _f$metrics = Field(
+    'metrics',
+    _$metrics,
+    opt: true,
+    def: const {},
+  );
   static List<GameDialogComponent> _$components(GameDialog v) => v.components;
   static const Field<GameDialog, List<GameDialogComponent>> _f$components =
       Field('components', _$components, opt: true, def: const []);
@@ -50,6 +57,7 @@ class GameDialogMapper extends ClassMapperBase<GameDialog> {
     #id: _f$id,
     #title: _f$title,
     #image: _f$image,
+    #metrics: _f$metrics,
     #components: _f$components,
     #actions: _f$actions,
   };
@@ -59,6 +67,7 @@ class GameDialogMapper extends ClassMapperBase<GameDialog> {
       id: data.dec(_f$id),
       title: data.dec(_f$title),
       image: data.dec(_f$image),
+      metrics: data.dec(_f$metrics),
       components: data.dec(_f$components),
       actions: data.dec(_f$actions),
     );
@@ -127,6 +136,8 @@ extension GameDialogValueCopy<$R, $Out>
 /// @nodoc
 abstract class GameDialogCopyWith<$R, $In extends GameDialog, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
+  MapCopyWith<$R, String, String, ObjectCopyWith<$R, String, String>>
+  get metrics;
   ListCopyWith<
     $R,
     GameDialogComponent,
@@ -143,6 +154,7 @@ abstract class GameDialogCopyWith<$R, $In extends GameDialog, $Out>
     String? id,
     String? title,
     String? image,
+    Map<String, String>? metrics,
     List<GameDialogComponent>? components,
     List<GameDialogButton>? actions,
   });
@@ -158,6 +170,13 @@ class _GameDialogCopyWithImpl<$R, $Out>
   @override
   late final ClassMapperBase<GameDialog> $mapper =
       GameDialogMapper.ensureInitialized();
+  @override
+  MapCopyWith<$R, String, String, ObjectCopyWith<$R, String, String>>
+  get metrics => MapCopyWith(
+    $value.metrics,
+    (v, t) => ObjectCopyWith(v, $identity, t),
+    (v) => call(metrics: v),
+  );
   @override
   ListCopyWith<
     $R,
@@ -187,6 +206,7 @@ class _GameDialogCopyWithImpl<$R, $Out>
     String? id,
     String? title,
     Object? image = $none,
+    Map<String, String>? metrics,
     List<GameDialogComponent>? components,
     Object? actions = $none,
   }) => $apply(
@@ -194,6 +214,7 @@ class _GameDialogCopyWithImpl<$R, $Out>
       if (id != null) #id: id,
       if (title != null) #title: title,
       if (image != $none) #image: image,
+      if (metrics != null) #metrics: metrics,
       if (components != null) #components: components,
       if (actions != $none) #actions: actions,
     }),
@@ -203,6 +224,7 @@ class _GameDialogCopyWithImpl<$R, $Out>
     id: data.get(#id, or: $value.id),
     title: data.get(#title, or: $value.title),
     image: data.get(#image, or: $value.image),
+    metrics: data.get(#metrics, or: $value.metrics),
     components: data.get(#components, or: $value.components),
     actions: data.get(#actions, or: $value.actions),
   );

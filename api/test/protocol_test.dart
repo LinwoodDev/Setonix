@@ -2,6 +2,27 @@ import 'package:setonix_api/setonix_api.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('dialog metrics round-trip and reject oversized payloads', () {
+    final dialog = GameDialog(
+      id: 'route',
+      title: 'Journey',
+      metrics: const {'Distance': '12 km'},
+    );
+    final event = WorldEventMapper.fromJson(
+      DialogOpened(dialog).toJson(),
+    ) as DialogOpened;
+    expect(event.dialog.metrics, dialog.metrics);
+    expect(event.dialog.isValid(), isTrue);
+    expect(dialog.copyWith(metrics: {'x' * 51: '1'}).isValid(), isFalse);
+    expect(dialog.copyWith(metrics: {'x': '1' * 101}).isValid(), isFalse);
+    expect(
+      dialog
+          .copyWith(metrics: {for (var i = 0; i < 13; i++) i.toString(): '1'})
+          .isValid(),
+      isFalse,
+    );
+  });
+
   test(
     'object replacements redact hidden cards without changing server state',
     () {

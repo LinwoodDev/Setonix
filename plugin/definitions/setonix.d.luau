@@ -237,6 +237,7 @@ export type SetonixCells = ((self: SetonixCells, position_or_x: any, y: number?,
 }
 
 export type SetonixDef = {
+	timer: (milliseconds: number?) -> {elapsed: () -> number, resume: () -> (), pause: () -> ()},
 	raw: SetonixRaw,
 	channels: {all: number, authority: number},
 	storage: SetonixStorage,

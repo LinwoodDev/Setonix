@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:setonix_server/setonix_server.dart';
 import 'package:test/test.dart';
 
+import 'support/core_mode.dart';
 import 'support/script_game.dart';
 
 class _Assets extends AssetManager {
@@ -127,15 +128,7 @@ void main() {
   test(
     'the chess pack mode loads its Luau script onto the prepared board',
     () async {
-      final mode = GameModeMapper.fromJson(
-        File('../app/pack/modes/chess.json').readAsStringSync(),
-      );
-      final pack = SetonixData.empty()
-          .setMode('chess', mode)
-          .setScript(
-            'chess.luau',
-            File('../app/pack/scripts/chess.luau').readAsStringSync(),
-          );
+      final pack = coreModePack('chess');
       final data = SetonixData.fromMode(pack.getModeItem('chess', 'core'));
       final game = ScriptGame(
         initial: WorldState(data: data, table: data.getTableOrDefault()),

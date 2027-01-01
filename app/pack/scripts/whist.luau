@@ -28,7 +28,7 @@ local function view(s, b)
   Tricks.view(s, b, {win = win})
   if played == 13 then
     local team = b.viewer == 1 and "You and North" or "South and North"
-    b.finish((s.won >= 7 and team or "West and East") .. " win the deal!")
+    b.finish((s.won >= 7 and team or "West and East") .. " win the deal!", (s.won >= 7) == (b.viewer % 2 == 1))
   end
 end
 

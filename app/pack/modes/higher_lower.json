@@ -1,7 +1,7 @@
 {
   "script": "higher_lower.luau",
   "players": { "min": 1, "recommended": 3 },
-  "libraries": ["cards.luau"],
+  "libraries": ["summary.luau", "deck.luau", "cards.luau"],
   "preview": "textures/games/higher_lower.png",
   "tables": { "": { "background": "core:grid" } },
   "markers": {

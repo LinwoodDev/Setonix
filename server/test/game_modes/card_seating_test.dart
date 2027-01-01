@@ -223,12 +223,16 @@ void main() {
     addTearDown(game.dispose);
     await game.tap(0, 3);
     final legacy = game.stored;
-    (legacy['cards'] as Map).remove('exposed');
+    (legacy['cards'] as Map)
+      ..remove('exposed')
+      ..['elapsedMs'] = 65000;
     final restored = await cardGame('whist', ids: [], saved: legacy);
     addTearDown(restored.dispose);
     await restored.join(7);
     await restored.join(9);
     await restored.join(4);
+    await restored.plugin.collectState();
+    expect(restored.round['elapsedMs'], 65000);
     _expectHidden(restored, 'Confirm seats');
     expect(_actions(restored, 7), contains('confirm_seats'));
     expect(_actions(restored, 9), isEmpty);
@@ -265,6 +269,9 @@ void main() {
     await _answer(restored, 'resume', player: 7);
     expect(restored.cards, game.cards);
     expect(restored.round['turn'], 4);
+    await Future<void>.delayed(const Duration(milliseconds: 15));
+    await restored.plugin.collectState();
+    expect(restored.round['elapsedMs'], greaterThan(65000));
     expect(restored.tableFor(7).cells, game.tableFor(1).cells);
     expect(restored.tableFor(4).cells, game.tableFor(2).cells);
     expect(_actions(restored, 7), isNot(contains('confirm_seats')));

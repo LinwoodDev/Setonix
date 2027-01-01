@@ -147,7 +147,7 @@ local function view(s, b)
   end
   b.status("Cards left · " .. table.concat(counts, " · "))
   if winner then
-    b.finish(winner == b.viewer and "You win!" or name(winner) .. " wins.")
+    b.finish(winner == b.viewer and "You win!" or name(winner) .. " wins.", winner == b.viewer)
   elseif active ~= b.viewer then
     b.status(name(active) .. " to play.")
   elseif canPlay then

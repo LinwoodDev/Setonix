@@ -1,7 +1,7 @@
 {
   "script": "aces_up.luau",
   "players": { "min": 1, "max": 1 },
-  "libraries": ["cards.luau"],
+  "libraries": ["summary.luau", "deck.luau", "cards.luau"],
   "preview": "textures/games/aces_up.png",
   "tables": { "": {} },
   "markers": {

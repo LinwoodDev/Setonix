@@ -8,7 +8,7 @@ local ScoreNote = "Blackjack"
 local MaxScore = 21
 local HandWidth = 6
 local MaxBots = 3
-local Round
+local Round, Timer
 local ActionLock = {busy = false}
 local Departed = {}
 local Controls = {}
@@ -18,26 +18,11 @@ local TableRef
 local DeckCell
 local DealerCell
 
-local CardScores = {
-  ["2"] = {2}, ["3"] = {3}, ["4"] = {4}, ["5"] = {5},
-  ["6"] = {6}, ["7"] = {7}, ["8"] = {8}, ["9"] = {9},
-  ["10"] = {10}, jack = {10}, queen = {10}, king = {10}, ace = {1, 11},
-}
-
 local function score(hand)
-  return Setonix.scoring.bestTotal(hand, function(variation)
-    return CardScores[string.match(variation, "%-([^-]+)$")] or {0}
+  return Setonix.scoring.bestTotal(hand, function(card)
+    local rank = Cards.rank(card)
+    return rank == 1 and {1, 11} or {math.min(rank, 10)}
   end, MaxScore)
-end
-
-local function newDeck()
-  local cards = {}
-  for _, suit in ipairs({"heart", "diamond", "club", "spade"}) do
-    for _, rank in ipairs({"2", "3", "4", "5", "6", "7", "8", "9", "10", "jack", "queen", "king", "ace"}) do
-      table.insert(cards, suit .. "-" .. rank)
-    end
-  end
-  return Setonix.collections.shuffle(cards)
 end
 
 local function currentSeat()
@@ -203,6 +188,8 @@ local function draw(hand)
 end
 
 local function finishRound()
+  Timer.pause()
+  Round.elapsedMs = Timer.elapsed()
   Round.phase = "finished"
   if Round.rules == "dealer" then
     local hasLiveHand = false
@@ -256,6 +243,17 @@ local function finishRound()
     Setonix.broadcast(#winners == 0 and "No eligible hands. No winner this round."
       or "Winners: " .. table.concat(winners, ", ") .. " with " .. best .. " points.")
   end
+  for _, seat in ipairs(Round.players) do
+    if not seat.bot and seat.status ~= "left" then
+      local total = score(seat.hand)
+      local title = seat.result == "win" and Summary.winTitle or seat.result == "push" and "Push"
+        or total > MaxScore and "Bust" or "You lose"
+      local values = {Points = tostring(total)}
+      if Round.rules == "dealer" then values.Dealer = tostring(score(Round.dealer)) end
+      Summary.show(seat.id, title, seat.moves or 0, Round.elapsedMs,
+        {id = "blackjack_start", label = "Next round"}, values)
+    end
+  end
 end
 
 local function advance()
@@ -292,6 +290,10 @@ local function start(id)
     return
   end
   closeMenu()
+  Summary.clear()
+  Timer = Setonix.timer()
+  Timer.resume()
+  Round.elapsedMs = 0
   local previousRows = Round.rows or 1
   -- Clear old hands before reducing the bounds.
   for row = 1, previousRows do
@@ -301,7 +303,7 @@ local function start(id)
   Round.number += 1
   Round.phase = "playing"
   Round.players = {}
-  Round.deck = newDeck()
+  Round.deck = Cards.deck()
   Round.dealer = {}
   Round.turn = 1
   for _, playerId in ipairs(ids) do
@@ -350,6 +352,7 @@ end
 local function hit(id)
   if not canPlay(id) then return end
   local seat = currentSeat()
+  seat.moves = (seat.moves or 0) + 1
   if not draw(seat.hand) then
     reply(id, "The deck is empty. Your hand stands.")
     seat.status = "stood"
@@ -371,6 +374,7 @@ end
 local function stand(id)
   if not canPlay(id) then return end
   local seat = currentSeat()
+  seat.moves = (seat.moves or 0) + 1
   seat.status = "stood"
   Round.turn += 1
   advance()
@@ -406,6 +410,12 @@ end
 for name, handler in pairs({start = start, hit = hit, stand = stand}) do
   Setonix.events.action("blackjack_" .. name, action(function(event) handler(event.source) end))
 end
+
+Summary.listen(ActionLock, function(id)
+  if Round.phase ~= "finished" then return end
+  start(id)
+  refresh()
+end)
 
 local function registerMenu(name, title, choices)
   Setonix.events.action("blackjack_" .. name, Setonix.events.guard(function(event)
@@ -497,10 +507,14 @@ Setonix.events.on("user_left", function(event)
   if not ok then error(failure) end
 end)
 
-Setonix.events.on("world_saving", save)
+local function checkpoint()
+  Round.elapsedMs = Timer.elapsed()
+  save()
+end
+Setonix.events.on("world_saving", checkpoint)
 Setonix.events.on("world_closing", function()
   closeMenu()
-  save()
+  checkpoint()
   DealerCell:layout(nil)
   for row = 1, Round.rows or 1 do
     TableRef:cell(0, row):layout(nil)
@@ -523,11 +537,7 @@ local function validRound(state)
   local function validCards(cards)
     if type(cards) ~= "table" or #cards > 52 then return false end
     for _, variation in ipairs(cards) do
-      if type(variation) ~= "string" then return false end
-      local suit, rank = string.match(variation, "^([^-]+)%-([^-]+)$")
-      if not table.find({"heart", "diamond", "club", "spade"}, suit) or CardScores[rank] == nil then
-        return false
-      end
+      if not Cards.isCard(variation) then return false end
     end
     return true
   end
@@ -535,6 +545,7 @@ local function validRound(state)
   local ids, bots = {}, 0
   for row, seat in ipairs(state.players) do
     if type(seat) ~= "table" or not validCards(seat.hand)
+      or (seat.moves ~= nil and (type(seat.moves) ~= "number" or seat.moves < 0 or seat.moves % 1 ~= 0))
       or not table.find({"waiting", "playing", "stood", "blackjack", "bust", "left"}, seat.status) then
       return false
     end
@@ -565,11 +576,13 @@ else
   local minimum, maximum = Setonix.tables.current():bounds()
   Round = {
     version = 2, tableName = Setonix.state.tableName(), rules = "competitive", bots = 0,
-    number = 0, phase = "ready", players = {}, deck = newDeck(), dealer = {}, turn = 1,
+    number = 0, phase = "ready", players = {}, deck = Cards.deck(), dealer = {}, turn = 1,
     previousMin = minimum and {x = minimum.x, y = minimum.y},
     previousMax = maximum and {x = maximum.x, y = maximum.y},
   }
 end
+Timer = Summary.timer(Round.elapsedMs)
+if Round.phase == "playing" then Timer.resume() end
 TableRef = Setonix.tables.get(Round.tableName)
 DeckCell = TableRef:cell(0, 0)
 DealerCell = TableRef:cell(1, 0)

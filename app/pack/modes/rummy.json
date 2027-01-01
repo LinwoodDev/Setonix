@@ -1,7 +1,7 @@
 {
   "script": "rummy.luau",
   "players": { "min": 1, "max": 2, "recommended": 2 },
-  "libraries": ["cards.luau", "rummy_open.luau"],
+  "libraries": ["summary.luau", "deck.luau", "cards.luau", "rummy_open.luau"],
   "preview": "textures/games/rummy.png",
   "tables": { "": { "background": "core:grid" } },
   "markers": {

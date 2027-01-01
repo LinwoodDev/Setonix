@@ -59,7 +59,7 @@ Cards.play({
       table.insert(columns, c or "–")
     end
     if #s.stock == 0 then
-      b.finish(total .. " points" .. (total >= 75 and " · Target reached!" or " · Try for 75 next time."))
+      b.finish(total .. " points" .. (total >= 75 and " · Target reached!" or " · Try for 75 next time."), total >= 75, total)
     else
       b.status("**" .. total .. " points** · " .. #s.stock .. " cards left")
     end

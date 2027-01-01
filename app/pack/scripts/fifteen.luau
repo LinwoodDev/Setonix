@@ -91,8 +91,8 @@ Cards.play({
         if seat == b.viewer then b.tap(x, y, function() take(s, i, seat) end) end
       end
     end
-    if won(mine) then b.finish("You made 15!")
-    elseif won(other) then b.finish(Cards.human(2) and "Your opponent made 15." or "The computer made 15.")
+    if won(mine) then b.finish("You made 15!", true, 15)
+    elseif won(other) then b.finish(Cards.human(2) and "Your opponent made 15." or "The computer made 15.", false)
     elseif #s.hand == 5 then b.finish("Draw. Neither hand makes 15.")
     elseif seat ~= b.viewer then b.status("Waiting for your opponent to choose a card.")
     else b.status("Tap a card in the middle to add it to your bottom row.") end

@@ -188,7 +188,7 @@ local function teams(r, b)
     .. "**Kontra** · " .. table.concat(kontra, " & ") .. " · " .. kontraScore)
   if #r.trick == 4 and #r.hands[b.viewer] == 0 then
     local winning = reScore >= 121 and "Re" or "Kontra"
-    b.finish((own == winning and "You win" or "You lose") .. " · Re " .. reScore .. " – " .. kontraScore .. " Kontra")
+    b.finish((own == winning and "You win" or "You lose") .. " · Re " .. reScore .. " – " .. kontraScore .. " Kontra", own == winning, own == "Re" and reScore or kontraScore)
   end
 end
 

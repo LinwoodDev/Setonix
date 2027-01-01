@@ -86,9 +86,9 @@ local function view(s, b)
   end
   b.status("**" .. (52 - remaining) .. "** of 52 removed · **" .. #s.stock .. "** in stock")
   if remaining == 0 then
-    b.finish("You cleared the entire deck!")
+    b.finish("You cleared the entire deck!", true)
   elseif not pair and not (faces[11] and faces[12] and faces[13]) then
-    b.finish("No pairs or face trios left.")
+    b.finish("No pairs or face trios left.", false)
   elseif #s.selected > 0 then
     local labels = {}
     for _, i in ipairs(s.selected) do table.insert(labels, Cards.label(s.cards[i])) end

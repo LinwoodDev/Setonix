@@ -1,7 +1,7 @@
 {
   "script": "poker.luau",
   "players": { "min": 1, "max": 3, "recommended": 3 },
-  "libraries": ["cards.luau", "poker_hands.luau"],
+  "libraries": ["summary.luau", "deck.luau", "cards.luau", "poker_hands.luau"],
   "preview": "textures/games/poker.png",
   "tables": { "": { "background": "core:grid" } },
   "markers": {

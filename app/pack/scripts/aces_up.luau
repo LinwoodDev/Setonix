@@ -66,9 +66,9 @@ local function view(s, b)
     b.tap(1, 52, nextRow)
     b.action("draw", "Deal four", nextRow)
   elseif remaining == 4 and aces == 4 then
-    b.finish("Only the four aces remain. You win!")
+    b.finish("Only the four aces remain. You win!", true)
   elseif not playable then
-    b.finish("No moves left. You have " .. remaining .. " cards left.")
+    b.finish("No moves left. You have " .. remaining .. " cards left.", false)
   end
 
   local lines = {}

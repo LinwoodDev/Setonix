@@ -14,6 +14,7 @@ import 'package:setonix/board/cell.dart';
 import 'package:setonix/board/game.dart';
 import 'package:setonix/board/hand/item.dart';
 import 'package:setonix/board/hand/view.dart';
+import 'package:setonix/pages/game/dialog.dart';
 import 'package:setonix/pages/game/filter.dart';
 import 'package:setonix/services/file_system.dart';
 import 'package:setonix/services/network.dart';
@@ -154,6 +155,40 @@ void main() {
     );
     expect(board.settingsCubit.state.zoom, viewfinder.zoom);
   });
+
+  testWidgets(
+    'scripted dialogs present custom metrics and dismiss on a phone',
+    (tester) async {
+      final board = await _openBoard(tester);
+      await tester.binding.setSurfaceSize(const Size(360, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      board.bloc.add(
+        DialogOpened(
+          GameDialog(
+            id: 'stats',
+            title: 'Expedition',
+            metrics: const {'Distance': '12 km', 'Travel time': '01:05'},
+            actions: [GameDialogButton('Back to map', id: 'back')],
+          ),
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: BlocProvider.value(
+            value: board.bloc,
+            child: const GameDialogOverlay(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Distance'), findsOneWidget);
+      expect(find.text('01:05'), findsOneWidget);
+      await tester.tap(find.text('Back to map'));
+      await tester.pumpAndSettle();
+      expect(find.text('Expedition'), findsNothing);
+    },
+  );
 
   testWidgets('fitted board stays in place when opening and closing the hand', (
     tester,

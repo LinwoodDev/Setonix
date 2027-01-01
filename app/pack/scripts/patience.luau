@@ -85,8 +85,14 @@ function Patience.tableau(s, b, sameSuit)
   end
   b.status("**" .. total .. "** of 52 on foundations · ♥ ♦ ♣ ♠")
   Patience.columns(s, b)
+  local points
+  if s.hidden then
+    local revealed = 21
+    for _, count in ipairs(s.hidden) do revealed -= count end
+    points = 10 * total + 5 * revealed
+  end
   if total == 52 then
-    b.finish("All four suits complete. You win!")
+    b.finish("All four suits complete. You win!", true, points)
     return
   end
 
@@ -147,5 +153,5 @@ function Patience.tableau(s, b, sameSuit)
     if #s.waste > 0 then source(s.waste, #s.waste, 1) end
     if #s.stock + #s.waste > 0 then playable = true end
   end
-  if not playable then b.finish("No moves left. Try a new deal.") end
+  if not playable then b.finish("No moves left. Try a new deal.", false, points) end
 end
