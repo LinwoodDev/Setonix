@@ -7,7 +7,9 @@ A game, also called a world, stores tables, placed objects, teams, notes, waypoi
 
 ## Create and resume games
 
-Open **Games** on the home screen. Select a game mode to see its saved games, or **Sandbox** for sandbox games. Use the home screen’s **Create** action for the full mode/template picker under **Start** and pack/background selection under **Custom**. **Create** within a mode group starts from that mode. Enter a name and optional description, then create the game.
+Open **Games** and press **Play** to start a new game immediately. Setonix chooses a unique name and saves your progress. Select a title to see its description and saved games. Under **Poker**, for example, the saves called **Poker** and **Poker (1)** appear as **Quick game** and **Quick game (1)**.
+
+Choose **Create** if you want to give the game a name or description. Both fields are optional. The home screen’s **Create** action offers modes and templates under **Start** and packs and backgrounds under **Custom**. **Create** within a mode group starts from that mode.
 
 To continue, select a saved game to play. **Recent games** on the home screen provides shortcuts to games you have opened. Use the pencil beside the game's information in the game menu to change its name and description.
 
@@ -30,7 +32,7 @@ Creating from a template copies its setup into a new game. Later changes to that
 
 ## Game modes
 
-A mode supplies starting tables and teams and may run a Luau script. The core pack provides **Chess**, a prepared sandbox setup, and [**Blackjack**](/docs/v1/blackjack/), which automates the round. Installed packs can add more modes.
+A mode supplies starting tables and teams and may run a Luau script. The core pack includes [Chess](/docs/v1/chess/) and [card games](/docs/v1/card-games/). Look for the player icon to see how many people can play. Installed packs can add more modes.
 
 Luau runs locally on native platforms and in web builds that include the browser runtime. In multiplayer, scripts run on the host or dedicated server. A script can restrict editing, set table bounds, publish notes, and supply toolbar actions.
 

@@ -1,52 +1,18 @@
 import 'package:collection/collection.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:go_router/go_router.dart';
+import 'package:setonix/pages/home/quick_game.dart';
 import 'package:setonix/src/generated/i18n/app_localizations.dart';
 import 'package:lw_file_system/lw_file_system.dart';
 import 'package:material_leap/material_leap.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:setonix/api/open.dart';
 import 'package:setonix/api/save.dart';
+import 'package:setonix/helpers/game_mode.dart';
 import 'package:setonix/services/file_system.dart';
 import 'package:setonix/widgets/game_mode.dart';
 import 'package:setonix_api/setonix_api.dart';
 import 'package:rxdart/rxdart.dart';
-
-SetonixData _sandbox(List<String> packs) {
-  final data = SetonixData.empty().setInfo(GameInfo(packs: packs));
-  if (!packs.contains(kCorePackId)) return data;
-  return data.setTable(
-    GameTable(background: ItemLocation(kCorePackId, 'grid')),
-  );
-}
-
-Future<void> _saveAndPlay(
-  BuildContext context,
-  SetonixData data, {
-  required String name,
-  String description = '',
-  required bool closeDialog,
-}) async {
-  final worlds = context.read<SetonixFileSystem>().worldSystem;
-  final path = await worlds.createFile(
-    name,
-    data.setMetadata(
-      FileMetadata(
-        name: name,
-        description: description,
-        type: SetonixFileType.game,
-      ),
-    ),
-  );
-  if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) return;
-  final router = GoRouter.of(context);
-  if (closeDialog) Navigator.of(context).pop(true);
-  router.goNamed(
-    'game',
-    pathParameters: {'name': AssetLocation(path: path).pathWithoutLeadingSlash},
-  );
-}
 
 class SandboxStartTile extends StatefulWidget {
   final bool closeDialog;
@@ -64,22 +30,7 @@ class _SandboxStartTileState extends State<SandboxStartTile> {
     if (_creating) return;
     setState(() => _creating = true);
     try {
-      final worlds = context.read<SetonixFileSystem>().worldSystem;
-      final label = AppLocalizations.of(context).sandbox;
-      await worlds.initialize();
-      final path = await worlds.findAvailableKey('/$label');
-      if (!mounted) return;
-      await _saveAndPlay(
-        context,
-        _sandbox(const [kCorePackId]),
-        name: AssetLocation(path: path).pathWithoutLeadingSlash,
-        closeDialog: widget.closeDialog,
-      );
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.maybeOf(context)
-            ?.showSnackBar(SnackBar(content: Text(error.toString())));
-      }
+      await startQuickGame(context, null, closeDialog: widget.closeDialog);
     } finally {
       if (mounted) setState(() => _creating = false);
     }
@@ -124,13 +75,13 @@ class _CreateDialogState extends State<CreateDialog>
   late final TabController _tabController, _customTabController;
   final PageController _pageController = PageController(keepPage: true);
   final GlobalKey _pageKey = GlobalKey();
-  final GlobalKey<FormState> _formKey = GlobalKey();
   final TextEditingController _nameController = TextEditingController(),
       _descriptionController = TextEditingController();
   late final TypedKeyFileSystem<SetonixData> _templateSystem;
   late final SetonixFileSystem _fileSystem;
   late Stream<List<FileSystemFile<SetonixData>>> _templatesStream;
   late final Future<Iterable<SetonixFile>> _packsFuture;
+  late Future<List<PackItem<GameMode>>> _modesFuture = _loadGameModes();
 
   String? _selectedTemplate;
   PackItem<BackgroundTranslation>? _background;
@@ -138,6 +89,17 @@ class _CreateDialogState extends State<CreateDialog>
   List<String>? _selectedPacks;
 
   bool _infoView = false;
+  bool _creating = false;
+
+  Future<void> _launch(Future<void> Function() start) async {
+    if (_creating) return;
+    setState(() => _creating = true);
+    try {
+      await start();
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
 
   @override
   void initState() {
@@ -211,6 +173,7 @@ class _CreateDialogState extends State<CreateDialog>
                   selectedPacksId: _selectedPacks,
                   onPacksSelected: (value) => setState(() {
                     _selectedPacks = value;
+                    _modesFuture = _loadGameModes();
                     if (_background != null &&
                         !_selectedPacks!.contains(_background!.namespace)) {
                       _background = null;
@@ -268,7 +231,10 @@ class _CreateDialogState extends State<CreateDialog>
                   children: [
                     _TemplateAndModeCreateView(
                       templatesStream: _templatesStream,
-                      loadGameModes: _loadGameModes,
+                      modesFuture: _modesFuture,
+                      onQuickPlay: (mode) => _launch(
+                        () => startQuickGame(context, mode, closeDialog: true),
+                      ),
                       selectedTemplate: _selectedTemplate,
                       selectedModeTemplate: _selectedModeTemplate,
                       onTemplateSelected: (entry) => setState(() {
@@ -277,6 +243,10 @@ class _CreateDialogState extends State<CreateDialog>
                       }),
                       onTemplateDeleted: (entry) async {
                         await _templateSystem.deleteFile(entry.path);
+                        if (!mounted) return;
+                        if (_selectedTemplate == entry.fileName) {
+                          _selectedTemplate = null;
+                        }
                         _reloadTemplates();
                       },
                       onModeSelected: (entry) => setState(() {
@@ -299,23 +269,17 @@ class _CreateDialogState extends State<CreateDialog>
         const SizedBox(height: 16),
         TextFormField(
           decoration: InputDecoration(
-            labelText: AppLocalizations.of(context).name,
-            hintText: AppLocalizations.of(context).enterName,
+            labelText: AppLocalizations.of(context).optionalName,
+            hintText: AppLocalizations.of(context).automaticGameName,
             filled: true,
           ),
           controller: _nameController,
           textInputAction: TextInputAction.next,
-          validator: (value) {
-            if (value?.trim().isEmpty ?? true) {
-              return LeapLocalizations.of(context).shouldNotEmpty;
-            }
-            return null;
-          },
         ),
         const SizedBox(height: 16),
         TextFormField(
           decoration: InputDecoration(
-            labelText: AppLocalizations.of(context).description,
+            labelText: AppLocalizations.of(context).optionalDescription,
             hintText: AppLocalizations.of(context).enterDescription,
             border: const OutlineInputBorder(),
           ),
@@ -333,8 +297,8 @@ class _CreateDialogState extends State<CreateDialog>
             : LeapBreakpoints.medium,
         maxHeight: 700,
       ),
-      content: Form(
-        key: _formKey,
+      content: AbsorbPointer(
+        absorbing: _creating,
         child: showSelectionPane
             ? IndexedStack(
                 index: isMobile ? 0 : 1,
@@ -393,39 +357,47 @@ class _CreateDialogState extends State<CreateDialog>
               ),
             ),
           FilledButton.icon(
-            onPressed: () async {
-              if (!(_formKey.currentState?.validate() ?? false)) return;
-              final name = _nameController.text.trim();
-              final description = _descriptionController.text;
-              final packs =
-                  _selectedPacks ??
-                  (await _packsFuture).map((e) => e.identifier).toList();
-              var template =
-                  _selectedTemplate != null && _tabController.index == 0
-                  ? await _templateSystem.getFile(_selectedTemplate!)
-                  : null;
-              template ??= _selectedModeTemplate == null
-                  ? _sandbox(packs)
-                  : SetonixData.fromMode(
-                      _selectedModeTemplate,
-                      packs: packs.toSet(),
+            onPressed: _creating
+                ? null
+                : () => _launch(() async {
+                    final name = _nameController.text.trim();
+                    final description = _descriptionController.text;
+                    final packs =
+                        _selectedPacks ??
+                        (await _packsFuture).map((e) => e.identifier).toList();
+                    final selected = _tabController.index == 0
+                        ? _selectedTemplate
+                        : null;
+                    var template = selected == null
+                        ? null
+                        : await _templateSystem.getFile(selected);
+                    final templateName = template == null ? null : selected;
+                    template ??= _selectedModeTemplate == null
+                        ? createSandbox(packs)
+                        : SetonixData.fromMode(
+                            _selectedModeTemplate,
+                            packs: packs.toSet(),
+                          );
+                    if (_background != null) {
+                      template = template.setTable(
+                        template.getTableOrDefault().copyWith(
+                          background: _background!.location,
+                        ),
+                      );
+                    }
+                    if (!context.mounted) return;
+                    await saveAndPlay(
+                      context,
+                      template,
+                      name: name.isEmpty
+                          ? templateName ??
+                                getGameModeLabel(context, _selectedModeTemplate)
+                          : name,
+                      automaticName: name.isEmpty,
+                      description: description,
+                      closeDialog: true,
                     );
-              if (_background != null) {
-                template = template.setTable(
-                  template.getTableOrDefault().copyWith(
-                    background: _background!.location,
-                  ),
-                );
-              }
-              if (!context.mounted) return;
-              await _saveAndPlay(
-                context,
-                template,
-                name: name,
-                description: description,
-                closeDialog: true,
-              );
-            },
+                  }),
             label: Text(LeapLocalizations.of(context).create),
             icon: const Icon(PhosphorIconsLight.plus),
           ),
@@ -493,7 +465,8 @@ class _CreateDialogState extends State<CreateDialog>
 
 class _TemplateAndModeCreateView extends StatelessWidget {
   final Stream<List<FileSystemFile<SetonixData>>> templatesStream;
-  final Future<List<PackItem<GameMode>>> Function() loadGameModes;
+  final Future<List<PackItem<GameMode>>> modesFuture;
+  final ValueChanged<PackItem<GameMode>?> onQuickPlay;
   final String? selectedTemplate;
   final PackItem<GameMode>? selectedModeTemplate;
   final ValueChanged<FileSystemFile<SetonixData>> onTemplateSelected;
@@ -503,7 +476,8 @@ class _TemplateAndModeCreateView extends StatelessWidget {
 
   const _TemplateAndModeCreateView({
     required this.templatesStream,
-    required this.loadGameModes,
+    required this.modesFuture,
+    required this.onQuickPlay,
     required this.selectedTemplate,
     required this.selectedModeTemplate,
     required this.onTemplateSelected,
@@ -513,13 +487,6 @@ class _TemplateAndModeCreateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    String modeName(PackItem<GameMode> mode) {
-      final translations = mode.pack.getTranslationsStore(
-        getLocale: () => Localizations.localeOf(context).languageCode,
-      );
-      return translations.getModeTranslation(mode.id).name;
-    }
-
     String packName(PackItem<GameMode> mode) {
       final metadata = mode.pack.getMetadata();
       final name = metadata?.name ?? '';
@@ -536,72 +503,132 @@ class _TemplateAndModeCreateView extends StatelessWidget {
             return const Center(child: CircularProgressIndicator());
           }
           return FutureBuilder(
-            future: loadGameModes(),
+            future: modesFuture,
             builder: (context, modesSnapshot) {
               if (!modesSnapshot.hasData) {
                 return const Center(child: CircularProgressIndicator());
               }
-              final modes = modesSnapshot.data!;
-              return ListView(
-                children: [
-                  const SandboxStartTile(closeDialog: true),
-                  if (modes.isNotEmpty) ...[
-                    ...modes
-                        .sorted((a, b) => modeName(a).compareTo(modeName(b)))
-                        .map((entry) {
-                          return ListTile(
-                            leading: const Icon(
-                              PhosphorIconsLight.gameController,
-                            ),
-                            title: Text(modeName(entry)),
-                            subtitle: Text(packName(entry)),
+              final choices = gameModeChoices(context, modesSnapshot.data!);
+              final templatePlayers = {
+                if (templates.isNotEmpty)
+                  for (final choice in choices)
+                    choice.mode.location.toString(): choice.mode.item.players,
+              };
+              return GameModeSearch(
+                modeCount: choices.length + templates.length,
+                playerFilters: choices.any((c) => c.mode.item.players != null),
+                builder: (filters) {
+                  final loc = AppLocalizations.of(context);
+                  final sandbox = filters.matches(loc.sandbox);
+                  final modes = choices
+                      .where(
+                        (c) => filters.matches(
+                          c.label,
+                          c.description,
+                          c.mode.item.players,
+                        ),
+                      )
+                      .toList();
+                  final saved = templates.where((t) {
+                    final id = t.data?.getInfoOrDefault().gameMode;
+                    return filters.matches(
+                      t.pathWithoutLeadingSlash,
+                      null,
+                      templatePlayers[id?.toString()],
+                    );
+                  }).toList();
+                  return CustomScrollView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    slivers: [
+                      if (filters.controls case final controls?)
+                        SliverToBoxAdapter(child: controls),
+                      if (!sandbox && modes.isEmpty && saved.isEmpty)
+                        SliverToBoxAdapter(child: filters.empty(context)),
+                      GameModeGrid(
+                        itemCount: modes.length + (sandbox ? 1 : 0),
+                        itemBuilder: (context, index) {
+                          if (sandbox && index == 0) {
+                            return GameModeTile(
+                              sandbox: true,
+                              showPlayers: true,
+                              mode: null,
+                              label: loc.sandbox,
+                              onTap: () => onQuickPlay(null),
+                              onPlay: () => onQuickPlay(null),
+                            );
+                          }
+                          final choice = modes[index - (sandbox ? 1 : 0)];
+                          return GameModeTile(
+                            key: ValueKey(choice.mode.location.toString()),
+                            showPlayers: true,
+                            label: choice.label,
+                            subtitle: choice.description,
+                            mode: choice.mode,
+                            packName: packName(choice.mode),
                             selected:
                                 selectedModeTemplate?.location ==
-                                    entry.location &&
+                                    choice.mode.location &&
                                 selectedTemplate == null,
-                            onTap: () => onModeSelected(entry),
+                            onTap: () => onModeSelected(choice.mode),
+                            onPlay: () => onQuickPlay(choice.mode),
                           );
-                        }),
-                  ],
-                  if (templates.isNotEmpty) ...[
-                    _CreateSectionHeader(
-                      icon: PhosphorIconsLight.folder,
-                      label: AppLocalizations.of(context).templates,
-                    ),
-                    ...templates.map((entry) {
-                      final name = entry.pathWithoutLeadingSlash;
-                      return ListTile(
-                        leading: const Icon(PhosphorIconsLight.file),
-                        title: Text(name),
-                        trailing: MenuAnchor(
-                          builder: defaultMenuButton(),
-                          menuChildren: [
-                            MenuItemButton(
-                              leadingIcon: const Icon(
-                                PhosphorIconsLight.export,
-                              ),
-                              child: Text(AppLocalizations.of(context).export),
-                              onPressed: () => exportData(
-                                context,
-                                entry.data!,
-                                entry.fileName,
-                              ),
-                            ),
-                            MenuItemButton(
-                              leadingIcon: const Icon(PhosphorIconsLight.trash),
-                              child: Text(AppLocalizations.of(context).delete),
-                              onPressed: () => onTemplateDeleted(entry),
-                            ),
-                          ],
+                        },
+                      ),
+                      if (saved.isNotEmpty) ...[
+                        SliverToBoxAdapter(
+                          child: _CreateSectionHeader(
+                            icon: PhosphorIconsLight.folder,
+                            label: loc.templates,
+                          ),
                         ),
-                        selected:
-                            selectedTemplate == name &&
-                            selectedModeTemplate == null,
-                        onTap: () => onTemplateSelected(entry),
-                      );
-                    }),
-                  ],
-                ],
+                        SliverList.builder(
+                          itemCount: saved.length,
+                          itemBuilder: (context, index) {
+                            final entry = saved[index];
+
+                            final name = entry.pathWithoutLeadingSlash;
+                            return ListTile(
+                              leading: const Icon(PhosphorIconsLight.file),
+                              title: Text(name),
+                              trailing: MenuAnchor(
+                                builder: defaultMenuButton(),
+                                menuChildren: [
+                                  MenuItemButton(
+                                    leadingIcon: const Icon(
+                                      PhosphorIconsLight.export,
+                                    ),
+                                    child: Text(
+                                      AppLocalizations.of(context).export,
+                                    ),
+                                    onPressed: () => exportData(
+                                      context,
+                                      entry.data!,
+                                      entry.fileName,
+                                    ),
+                                  ),
+                                  MenuItemButton(
+                                    leadingIcon: const Icon(
+                                      PhosphorIconsLight.trash,
+                                    ),
+                                    child: Text(
+                                      AppLocalizations.of(context).delete,
+                                    ),
+                                    onPressed: () => onTemplateDeleted(entry),
+                                  ),
+                                ],
+                              ),
+                              selected:
+                                  selectedTemplate == name &&
+                                  selectedModeTemplate == null,
+                              onTap: () => onTemplateSelected(entry),
+                            );
+                          },
+                        ),
+                      ],
+                    ],
+                  );
+                },
               );
             },
           );

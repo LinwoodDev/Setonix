@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:setonix/bloc/world/bloc.dart';
 import 'package:setonix/bloc/world/state.dart';
+import 'package:setonix/helpers/game_mode.dart';
 import 'package:setonix/pages/game/note_content.dart';
 import 'package:setonix/src/generated/i18n/app_localizations.dart';
 import 'package:setonix_api/setonix_api.dart';
@@ -235,6 +236,18 @@ class _GameNotesReaderState extends State<GameNotesReader> {
     if (note != _selected) setState(() => _selected = note);
   }
 
+  String _displayContent(String name, {required bool hideTitle}) {
+    final content = widget.data.getNote(name) ?? '';
+    if (!hideTitle) return content;
+    // Only the leading title repeats the panel header. Preserve later
+    // headings, indentation, and the original Markdown stored in the world.
+    final heading = RegExp(
+      '^# ${RegExp.escape(name)}'
+      r'(?:\r?\n(?:\r?\n)?|$)',
+    );
+    return content.replaceFirst(heading, '');
+  }
+
   @override
   void dispose() {
     _scrollController.dispose();
@@ -251,6 +264,15 @@ class _GameNotesReaderState extends State<GameNotesReader> {
         ? widget.homeNote
         : notes.firstOrNull;
     _selected = selected;
+    final readOnlyNote = !widget.editable && notes.length == 1;
+    final repeatsGameTitle =
+        readOnlyNote &&
+        selected != null &&
+        gameModeNameSuffix(widget.data.getMetadata()?.name ?? '', selected) !=
+            null;
+    final title = notes.length == 1 && !repeatsGameTitle
+        ? selected!
+        : loc.notes;
     final selector = notes.length > 1
         ? Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -287,7 +309,7 @@ class _GameNotesReaderState extends State<GameNotesReader> {
               children: [
                 Expanded(
                   child: Text(
-                    notes.length == 1 ? selected! : loc.notes,
+                    title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.titleMedium,
@@ -367,7 +389,10 @@ class _GameNotesReaderState extends State<GameNotesReader> {
                     sliver: SliverToBoxAdapter(
                       child: GameNoteContent(
                         key: ValueKey(selected),
-                        content: widget.data.getNote(selected) ?? '',
+                        content: _displayContent(
+                          selected,
+                          hideTitle: readOnlyNote,
+                        ),
                         actions: widget.actions,
                         onAction: widget.onAction,
                         onOpenNote: (note) {

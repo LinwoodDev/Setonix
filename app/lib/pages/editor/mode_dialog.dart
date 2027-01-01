@@ -17,26 +17,51 @@ class ModeEditorDialog extends StatefulWidget {
 }
 
 class _ModeEditorDialogState extends State<ModeEditorDialog> {
-  GameMode? _value;
+  late GameMode _value;
+  // Keep the draft outside the tab so incomplete input survives a tab change.
+  late String _minimum, _maximum, _recommended;
 
   @override
   void initState() {
     super.initState();
+    final editorState = context.read<EditorCubit>().state;
+    _value = editorState.getMode(widget.name) ?? GameMode();
+    final players = _value.players;
+    _minimum = players?.min.toString() ?? '';
+    _maximum = players?.max?.toString() ?? '';
+    _recommended = players?.recommended?.toString() ?? '';
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_value == null) {
-      final editorState = context.read<EditorCubit>().state;
-      _value = editorState.getMode(widget.name) ?? GameMode();
-    }
-  }
+  Widget _playerField(
+    String label,
+    String initial,
+    ValueChanged<String> update, {
+    bool last = false,
+  }) => TextFormField(
+    initialValue: initial,
+    decoration: InputDecoration(labelText: label, filled: true),
+    keyboardType: TextInputType.number,
+    textInputAction: last ? TextInputAction.done : TextInputAction.next,
+    onChanged: (text) => setState(() => update(text)),
+  );
 
   @override
   Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
     final value = _value;
-    if (value == null) return const SizedBox();
+    final empty = _minimum.isEmpty && _maximum.isEmpty && _recommended.isEmpty;
+    final min = int.tryParse(_minimum, radix: 10);
+    final max = int.tryParse(_maximum, radix: 10);
+    final recommended = int.tryParse(_recommended, radix: 10);
+    final valid =
+        empty ||
+        min != null &&
+            min >= 1 &&
+            (_maximum.isEmpty || max != null && max >= min) &&
+            (_recommended.isEmpty ||
+                recommended != null &&
+                    recommended >= min &&
+                    (max == null || recommended <= max));
 
     return DefaultTabController(
       length: 4,
@@ -74,7 +99,7 @@ class _ModeEditorDialogState extends State<ModeEditorDialog> {
             Expanded(
               child: TabBarView(
                 children: [
-                  // Tab 1: General (Script)
+                  // Tab 1: General
                   ListView(
                     shrinkWrap: true,
                     children: [
@@ -104,6 +129,43 @@ class _ModeEditorDialogState extends State<ModeEditorDialog> {
                             },
                           );
                         },
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        loc.players,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          valid ? loc.playersHint : loc.invalidPlayerRange,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: valid
+                                    ? null
+                                    : Theme.of(context).colorScheme.error,
+                              ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _playerField(
+                        loc.minimumPlayers,
+                        _minimum,
+                        (v) => _minimum = v,
+                      ),
+                      const SizedBox(height: 8),
+                      _playerField(
+                        loc.maximumPlayers,
+                        _maximum,
+                        (v) => _maximum = v,
+                      ),
+                      const SizedBox(height: 8),
+                      _playerField(
+                        loc.recommendedPlayers,
+                        _recommended,
+                        (v) => _recommended = v,
+                        last: true,
                       ),
                     ],
                   ),
@@ -283,11 +345,23 @@ class _ModeEditorDialogState extends State<ModeEditorDialog> {
             child: Text(AppLocalizations.of(context).cancel),
           ),
           ElevatedButton(
-            onPressed: () {
-              context.read<EditorCubit>().setMode(widget.name, value);
-              Navigator.of(context).pop();
-            },
-            child: Text(AppLocalizations.of(context).save),
+            onPressed: !valid
+                ? null
+                : () {
+                    final players = empty
+                        ? null
+                        : ModePlayers(
+                            min: min!,
+                            max: max,
+                            recommended: recommended,
+                          );
+                    context.read<EditorCubit>().setMode(
+                      widget.name,
+                      value.copyWith(players: players),
+                    );
+                    Navigator.of(context).pop();
+                  },
+            child: Text(loc.save),
           ),
         ],
       ),

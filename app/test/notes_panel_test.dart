@@ -2,27 +2,101 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:setonix/pages/game/note_content.dart';
 import 'package:setonix/pages/game/notes_panel.dart';
 import 'package:setonix/src/generated/i18n/app_localizations.dart';
 import 'package:setonix_api/setonix_api.dart';
 
 void main() {
-  Widget reader(SetonixData data, {VoidCallback? onManage, String? homeNote}) =>
-      MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
-          body: SizedBox(
-            width: 320,
-            child: GameNotesReader(
-              data: data,
-              homeNote: homeNote,
-              onClose: () {},
-              onManage: onManage ?? () {},
-            ),
-          ),
+  Widget reader(
+    SetonixData data, {
+    VoidCallback? onManage,
+    String? homeNote,
+    bool editable = true,
+  }) => MaterialApp(
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: Scaffold(
+      body: SizedBox(
+        width: 320,
+        child: GameNotesReader(
+          data: data,
+          homeNote: homeNote,
+          editable: editable,
+          onClose: () {},
+          onManage: onManage ?? () {},
         ),
+      ),
+    ),
+  );
+
+  String displayedMarkdown(WidgetTester tester) =>
+      tester.widget<GameNoteContent>(find.byType(GameNoteContent)).content;
+
+  for (final name in ['Poker', 'Poker (1)']) {
+    testWidgets('a read-only note does not repeat the game title $name', (
+      tester,
+    ) async {
+      const body = 'Your turn.\n\n## Rules\n\nCall or fold.';
+      const source = '# Poker\n\n$body';
+      final data = SetonixData.empty()
+          .setMetadata(FileMetadata(name: name))
+          .setNote('Poker', source);
+      await tester.pumpWidget(reader(data, editable: false));
+      await tester.pumpAndSettle();
+      expect(find.text('Notes'), findsOneWidget);
+      expect(find.text('Poker', findRichText: true), findsNothing);
+      expect(displayedMarkdown(tester), body);
+      expect(data.getNote('Poker'), source);
+    });
+  }
+
+  testWidgets('a custom game name keeps the note title once', (tester) async {
+    const body = 'Your turn.\r\n\r\n# Strategy\r\nMore details.';
+    final data = SetonixData.empty()
+        .setMetadata(const FileMetadata(name: 'Friday table'))
+        .setNote('Poker (high)', '# Poker (high)\r\n$body');
+    await tester.pumpWidget(reader(data, editable: false));
+    await tester.pumpAndSettle();
+    expect(find.text('Poker (high)'), findsOneWidget);
+    expect(displayedMarkdown(tester), body);
+  });
+
+  testWidgets('distinct headings and user Markdown remain intact', (
+    tester,
+  ) async {
+    final data = SetonixData.empty().setMetadata(
+      const FileMetadata(name: 'Poker'),
+    );
+    for (final source in [
+      '# Poker rules\n\nCall or fold.',
+      '## Poker\n\nCall or fold.',
+      'Preface\n\n# Poker',
+    ]) {
+      await tester.pumpWidget(
+        reader(data.setNote('Poker', source), editable: false),
       );
+      await tester.pumpAndSettle();
+      expect(displayedMarkdown(tester), source);
+    }
+
+    const source = '# Poker\n\nRules';
+    final editable = data.setNote('Poker', source);
+    await tester.pumpWidget(reader(editable));
+    await tester.pumpAndSettle();
+    expect(displayedMarkdown(tester), source);
+    expect(find.text('Notes'), findsNothing);
+    await tester.pumpWidget(
+      reader(
+        editable.setNote('Scores', 'Round one'),
+        editable: false,
+        homeNote: 'Poker',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(displayedMarkdown(tester), source);
+    expect(find.byType(DropdownMenu<String>), findsOneWidget);
+  });
 
   testWidgets(
     'note links navigate to encoded names and missing links stay in the reader',

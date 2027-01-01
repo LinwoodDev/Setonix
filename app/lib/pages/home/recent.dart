@@ -51,6 +51,7 @@ class _RecentHomeViewState extends State<RecentHomeView> {
         final modePack = packsByNamespace[modeLocation?.namespace];
         return _RecentGameDetails(
           entry: entry,
+          name: data?.getMetadata()?.name.trim(),
           mode: modeLocation == null
               ? null
               : modePack?.getModeItem(modeLocation.id, modeLocation.namespace),
@@ -64,15 +65,18 @@ class _RecentHomeViewState extends State<RecentHomeView> {
     RecentGameEntry entry,
   ) {
     final path = _recentPath(entry.location);
+    final key = AssetLocation(path: entry.name).pathWithoutLeadingSlash;
     for (final world in worlds) {
-      if (world.pathWithoutLeadingSlash == entry.name ||
-          world.fileNameWithoutExtension == entry.name ||
-          world.fileName == entry.name ||
+      if (world.pathWithoutLeadingSlash == key ||
+          world.fileNameWithoutExtension == key ||
+          world.fileName == key ||
           world.pathWithoutLeadingSlash == path ||
           world.fileName == path ||
           world.fileNameWithoutExtension == path) {
         return world.data;
       }
+    }
+    for (final world in worlds) {
       final metadata = world.data?.getMetadata();
       if (metadata?.name == entry.name) return world.data;
     }
@@ -186,20 +190,26 @@ class _RecentHomeViewState extends State<RecentHomeView> {
                                   crossAxisSpacing: 4,
                                   childAspectRatio: 9 / 8,
                                 ),
-                            itemBuilder: (context, index) => GameModeTile(
-                              label: details[index].entry.name,
-                              subtitle: details[index].entry.isMultiplayer
+                            itemBuilder: (context, index) {
+                              final game = details[index];
+                              final multiplayer = game.entry.isMultiplayer;
+                              final label = game.label;
+                              final subtitle = multiplayer
                                   ? AppLocalizations.of(context).multiplayer
-                                  : getGameModeLabel(
-                                      context,
-                                      details[index].mode,
-                                    ),
-                              mode: details[index].mode,
-                              multiplayer: details[index].entry.isMultiplayer,
-                              sandbox: details[index].mode == null,
-                              onTap: () =>
-                                  _openRecent(context, details[index].entry),
-                            ),
+                                  : getGameModeLabel(context, game.mode);
+                              return GameModeTile(
+                                key: ValueKey(game.entry.location),
+                                label: label,
+                                subtitle:
+                                    gameModeNameSuffix(label, subtitle) == null
+                                    ? subtitle
+                                    : null,
+                                mode: game.mode,
+                                multiplayer: multiplayer,
+                                sandbox: game.mode == null,
+                                onTap: () => _openRecent(context, game.entry),
+                              );
+                            },
                           );
                         },
                       );
@@ -216,7 +226,14 @@ class _RecentHomeViewState extends State<RecentHomeView> {
 
 class _RecentGameDetails {
   final RecentGameEntry entry;
+  final String? name;
   final PackItem<GameMode>? mode;
 
-  const _RecentGameDetails({required this.entry, this.mode});
+  const _RecentGameDetails({required this.entry, this.name, this.mode});
+
+  String get label {
+    if (entry.isMultiplayer) return entry.name;
+    if (name != null && name!.isNotEmpty) return name!;
+    return AssetLocation(path: entry.name).pathWithoutLeadingSlash;
+  }
 }

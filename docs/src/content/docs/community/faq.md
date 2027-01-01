@@ -9,7 +9,7 @@ Local games do not need an account or an internet connection once the app and co
 
 ## Does Setonix enforce game rules?
 
-Custom games are sandboxes. Chess supplies a board and pieces, with players enforcing the rules. Blackjack includes scripted dealing, turns, and scoring. Packs can add more scripted modes. See [games and templates](/docs/v1/worlds/).
+In **Sandbox** you decide how to play. [Chess](/docs/v1/chess/) checks legal moves, and the built-in [card games](/docs/v1/card-games/) handle dealing, turns, and scoring. Packs can add more scripted modes. See [games and templates](/docs/v1/worlds/).
 
 ## Can I play in a browser?
 

@@ -85,6 +85,10 @@ export default defineConfig({
                   link: "/docs/v1/chess/"
                 },
                 {
+                  label: "Card games",
+                  link: "/docs/v1/card-games/"
+                },
+                {
                   label: "Blackjack",
                   link: "/docs/v1/blackjack/"
                 }

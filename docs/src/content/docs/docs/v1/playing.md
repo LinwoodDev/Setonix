@@ -33,11 +33,14 @@ Select a cell to show its objects in the hand view. Drag an item from that view 
 
 **Game menu → Switch cell on move** makes the destination cell become selected after a move. Turn it off to keep working from the original cell.
 
+In **Sandbox**, select a cell to see its current angle. Use the curved arrows to turn the cell 90° left or right, or press **180°** for a half turn. The entire stack and any board tile turn together. An empty cell keeps its angle, so a card you move there takes on its new orientation.
+
 Right-click a cell or object, or long-press on touch devices, to open its context menu. An object's menu offers **Toggle hide**, **Remove**, and **Roll** when its figure is rollable. A cell's menu can act on the whole cell:
 
 | Action | Effect |
 | --- | --- |
 | Toggle hide | Toggle whether objects show their face or back |
+| Rotate cell 90° right | Turn the contents clockwise without moving the cell |
 | Shuffle | Randomize the order of objects in the cell |
 | Roll | Choose new variations for rollable figures in the cell |
 | Remove | Remove the cell's objects |
@@ -49,12 +52,12 @@ Hiding a face is different from making a cell private. Use [teams and visibility
 
 ## Arrange a hand or stack
 
-Open a cell's **Merge** dialog to choose a layout:
+Select an editable cell and open **Merge** to choose how its cards fill the available space.
 
 - **None** uses the normal cell layout.
-- **Stacked** overlaps cards. **Visible percentage** controls how much of each card is exposed.
-- **Distribute** spreads cards across the available area. **Max cards** controls the layout's card count, and **Fill variable space** changes how it uses spare space.
+- **Stacked** overlaps cards. Under **Stack from**, choose **Bottom** to build upward or **Right** to build leftward. **Top** builds downward and **Left** builds rightward. **Visible percentage** controls how much of each card is exposed and defaults to 10%.
+- **Distribute** spreads cards across the available area. Choose **Horizontal** or **Vertical** and use **Reverse** to change their order. **Max cards** controls the layout's card count, and **Fill variable space** changes how it uses spare space.
 
-Set **Span** to reserve neighboring cells, choose **Horizontal** or **Vertical**, and use **Reverse** to reverse the display order. The dialog offers spans from 1 to 10 cells. A layout cannot extend outside a restricted table. Change the layout back to **None** to return to an ordinary cell.
+**Span** counts the selected cell and its neighbors. For example, select the rightmost cell and choose **Right** with a span of 3 to include the two cells to its left. The cards move into the selected cell. The dialog offers spans from 1 to 10 cells. The layout must fit on the table and leave other merged areas intact. Change the layout back to **None** to free the neighboring cells.
 
-The **Stacked cards** option in personalization changes the hand view's presentation; cell merge settings change the layout on the shared table.
+The **Stacked cards** option in personalization changes the hand view. Cell merge settings change the layout on the shared table.

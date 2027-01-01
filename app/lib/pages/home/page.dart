@@ -152,28 +152,29 @@ class HomeViewPage extends StatelessWidget {
   const HomeViewPage({super.key, required this.view});
 
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.topCenter,
-    child: Container(
-      constraints: const BoxConstraints(maxWidth: 1200),
-      padding: const EdgeInsets.all(16),
-      child: switch (view) {
-        HomeView.home => const SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              HeaderHomeView(),
-              SizedBox(height: 16),
-              RecentHomeView(),
-            ],
-          ),
+  Widget build(BuildContext context) {
+    final child = switch (view) {
+      HomeView.home => const SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [HeaderHomeView(), SizedBox(height: 16), RecentHomeView()],
         ),
-        HomeView.games => const PlayView(),
-        HomeView.servers => const ServersView(),
-        HomeView.library => const PacksView(),
-      },
-    ),
-  );
+      ),
+      HomeView.games => const PlayView(),
+      HomeView.servers => const ServersView(),
+      HomeView.library => const PacksView(),
+    };
+    // Games centers its slivers inside the viewport so the margins scroll too.
+    if (view == HomeView.games) return child;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 1200),
+        padding: const EdgeInsets.all(16),
+        child: child,
+      ),
+    );
+  }
 }
 
 class _HomeSidebar extends StatelessWidget {
