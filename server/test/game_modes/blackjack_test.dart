@@ -56,7 +56,7 @@ void main() {
     note = game.state.data.getNote('Blackjack')!;
     expect(note, contains('Round complete'));
     expect(note, isNot(contains('action:')));
-    expect(game.actions(1), ['Next round', 'Rules']);
+    expect(game.actions(1), ['Next round', 'Rules', 'Players']);
     expect(game.actions(2), ['Next round']);
     expect(note, contains('**Dealer:** 17'));
     expect(note, isNot(contains('hidden card')));
@@ -234,7 +234,7 @@ void main() {
     () async {
       final game = await _Game.load();
       addTearDown(game.dispose);
-      expect(game.actions(1), ['Deal', 'Rules']);
+      expect(game.actions(1), ['Deal', 'Rules', 'Players']);
       expect(game.actions(2), ['Deal']);
       await game.action(2, 'rules');
       expect(game.state.dialogs, isEmpty);
@@ -270,6 +270,132 @@ void main() {
       expect(game.state.dialogs, isEmpty);
     },
   );
+
+  test('only the host can select extra bots between rounds', () async {
+    final game = await _Game.load();
+    addTearDown(game.dispose);
+    expect(game.round['bots'], 0);
+    await game.action(2, 'players');
+    expect(game.state.dialogs, isEmpty);
+    await game.action(1, 'players');
+    final menu = game.state.dialogs.single;
+    expect(game.dialogTarget, 1);
+    expect(menu.actions!.map((a) => a.label), [
+      'No bots',
+      '1 bot',
+      '2 bots',
+      '3 bots',
+    ]);
+    await game.choose(2, menu, '3');
+    await game.action(1, 'rules');
+    expect(game.state.dialogs.single, menu);
+    await game.choose(1, menu, 'dealer');
+    expect(game.round['bots'], 0);
+    expect(game.round['rules'], 'competitive');
+    await game.action(1, 'players');
+    await game.choose(1, game.state.dialogs.single, '4');
+    expect(game.round['bots'], 0);
+    await game.action(1, 'players');
+    await game.choose(1, menu, '1');
+    expect(game.round['bots'], 0);
+    await game.choose(1, game.state.dialogs.single, '2');
+    expect(game.round['bots'], 2);
+    await game.action(1, 'start');
+    expect(game.seats.map((s) => s['id']), [1, 2, null, null]);
+    expect(game.seats.map((s) => s['bot']), [null, null, 1, 2]);
+    expect(game.round['deck'], hasLength(44));
+    expect(game.state.table.maxCell, const VectorDefinition(5, 4));
+    expect(game.toolbars.keys, unorderedEquals([1, 2]));
+    await game.action(1, 'players');
+    expect(game.state.dialogs, isEmpty);
+    final restored = await _Game.load(saved: game.round);
+    addTearDown(restored.dispose);
+    expect(restored.round, game.round);
+    await restored.action(1, 'stand');
+    await restored.action(2, 'stand');
+    expect(restored.round['phase'], 'finished');
+    expect(
+      restored.seats
+          .skip(2)
+          .every((s) => s['result'] != null && s['result'] != 'left'),
+      isTrue,
+    );
+    expect(restored.state.data.getNote('Blackjack'), contains('Bot 2'));
+    await restored.action(1, 'players');
+    await restored.choose(1, restored.state.dialogs.single, '0');
+    expect(restored.round['bots'], 0);
+    expect(restored.seats, hasLength(4));
+    await restored.action(2, 'start');
+    expect(restored.seats, hasLength(2));
+    expect(restored.state.table.maxCell, const VectorDefinition(5, 2));
+  });
+
+  test(
+    'bots stand on soft 17, hit below 17 and settle before the dealer',
+    () async {
+      final saved = _round(
+        rules: 'dealer',
+        hands: [
+          ['heart-9', 'heart-10'],
+          ['diamond-ace', 'club-6'],
+          ['club-10', 'heart-6'],
+          ['club-9', 'club-5'],
+        ],
+        deck: ['spade-5', 'club-king', 'spade-2'],
+        dealer: ['diamond-10', 'diamond-6'],
+        statuses: ['playing', 'waiting', 'waiting', 'waiting'],
+        bots: 3,
+      );
+      final game = await _Game.load(ids: [1], saved: saved);
+      addTearDown(game.dispose);
+      await game.action(1, 'stand');
+      expect(game.round['phase'], 'finished');
+      expect(game.seats[1]['hand'], ['diamond-ace', 'club-6']);
+      expect(game.seats[2]['hand'], ['club-10', 'heart-6', 'spade-5']);
+      expect(game.seats[3]['status'], 'bust');
+      expect(game.round['dealer'], ['diamond-10', 'diamond-6', 'spade-2']);
+      expect(game.seats.map((s) => s['result']), [
+        'win',
+        'loss',
+        'win',
+        'loss',
+      ]);
+      expect(game.sent.whereType<MessageSent>(), hasLength(1));
+      expect(game.toolbars.keys, [1]);
+    },
+  );
+
+  for (final (rules, limit) in [('competitive', 26), ('dealer', 25)]) {
+    test(
+      '$rules gives humans priority when bots would exhaust the deck',
+      () async {
+        final ids = List.generate(limit - 1, (i) => i + 1);
+        final game = await _Game.load(ids: ids);
+        addTearDown(game.dispose);
+        await game.action(1, 'rules');
+        await game.choose(1, game.state.dialogs.single, rules);
+        await game.action(1, 'players');
+        await game.choose(1, game.state.dialogs.single, '3');
+        await game.action(1, 'start');
+        expect(game.seats.take(ids.length).map((s) => s['id']), ids);
+        expect(game.seats, hasLength(limit));
+        expect(game.seats.last['bot'], 1);
+        expect(
+          game.seats.every((s) => (s['hand'] as List).length == 2),
+          isTrue,
+        );
+        expect(game.round['deck'], isEmpty);
+        for (final id in ids) {
+          if (game.actions(id).contains('Stand')) {
+            await game.action(id, 'stand');
+          }
+        }
+        expect(game.round['phase'], 'finished');
+        expect(game.seats.last['result'], isNot('left'));
+        expect(game.round['bots'], 3);
+      },
+    );
+  }
 
   test('messages stay in chat and never trigger game actions', () async {
     final game = await _Game.load();
@@ -488,8 +614,10 @@ Map<String, dynamic> _round({
   required List<String> deck,
   List<String> dealer = const [],
   List<String> statuses = const ['playing', 'waiting'],
+  int bots = 0,
 }) => {
   'version': 2,
+  if (bots > 0) 'bots': bots,
   'tableName': '',
   'rules': rules,
   'host': 1,
@@ -501,7 +629,14 @@ Map<String, dynamic> _round({
   'dealer': dealer,
   'players': [
     for (var i = 0; i < hands.length; i++)
-      {'id': i + 1, 'hand': hands[i], 'status': statuses[i]},
+      {
+        if (i < hands.length - bots)
+          'id': i + 1
+        else
+          'bot': i + 1 - (hands.length - bots),
+        'hand': hands[i],
+        'status': statuses[i],
+      },
   ],
 };
 

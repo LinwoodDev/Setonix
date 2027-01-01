@@ -5,7 +5,7 @@ import 'package:setonix_api/setonix_api.dart';
 import 'package:setonix_plugin/setonix_plugin.dart';
 import 'package:test/test.dart';
 
-import 'support/script_game.dart';
+import '../support/script_game.dart';
 
 final script = File('../app/pack/scripts/chess.luau').readAsStringSync();
 final rules = script.split('-- Mode integration.').first;

@@ -1,0 +1,11 @@
+{
+  "script": "skat.luau",
+  "players": { "min": 1, "max": 3, "recommended": 3 },
+  "libraries": ["cards.luau"],
+  "preview": "textures/games/skat.png",
+  "tables": { "": { "background": "core:grid" } },
+  "markers": {
+    "selection": [{ "type": "corners", "color": "#FFBD4F" }],
+    "move": [{ "type": "border", "color": "#49E1B7", "scale": 0.96 }]
+  }
+}

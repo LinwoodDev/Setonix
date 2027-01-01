@@ -7,12 +7,13 @@ local StorageKey = "round"
 local ScoreNote = "Blackjack"
 local MaxScore = 21
 local HandWidth = 6
+local MaxBots = 3
 local Round
 local ActionLock = {busy = false}
 local Departed = {}
 local Controls = {}
-local RulesDialog
-local RulesSerial = 0
+local Menu
+local MenuSerial = 0
 local TableRef
 local DeckCell
 local DealerCell
@@ -41,6 +42,10 @@ end
 
 local function currentSeat()
   return Round.players[Round.turn]
+end
+
+local function seatName(seat)
+  return seat.bot and "Bot " .. seat.bot or tostring(seat.id)
 end
 
 local function findSeat(id)
@@ -114,7 +119,10 @@ local function updateToolbar(id)
   local moves, actions = {}, {}
   if betweenRounds then
     table.insert(actions, Setonix.toolbarAction("blackjack_start", Round.phase == "finished" and "Next round" or "Deal"))
-    if canSwitch then table.insert(actions, Setonix.toolbarAction("blackjack_rules", "Rules")) end
+    if canSwitch then
+      table.insert(actions, Setonix.toolbarAction("blackjack_rules", "Rules"))
+      table.insert(actions, Setonix.toolbarAction("blackjack_players", "Players"))
+    end
   elseif active then
     if row then
       table.insert(moves, {from = DeckCell, targets = {{cell = TableRef:cell(0, row)}}})
@@ -157,7 +165,7 @@ local function updateNotes()
     for row, seat in ipairs(Round.players) do
       local status = seat.result or seat.status
       if status == "playing" then status = "**Playing**" end
-      table.insert(lines, "| " .. row .. " | " .. seat.id .. " | " .. score(seat.hand) .. " | " .. status .. " |")
+      table.insert(lines, "| " .. row .. " | " .. seatName(seat) .. " | " .. score(seat.hand) .. " | " .. status .. " |")
     end
   end
   table.insert(lines, "")
@@ -167,7 +175,10 @@ local function updateNotes()
     and "Beat the dealer, who stands on **17**, including soft 17. A two-card blackjack beats other 21s. Equal hands push."
     or "The highest hand at or below 21 wins. Ties share the win.")
   table.insert(lines, "")
-  table.insert(lines, "The host can switch rules between rounds. Late arrivals join the next round.")
+  table.insert(lines, "Between rounds, the host can change **Rules** or add bots under **Players**. Late arrivals join the next round.")
+  if Round.bots > 0 then
+    table.insert(lines, "Bot limit · **" .. Round.bots .. "**. Humans take seats first. Bots stand on 17 or more.")
+  end
   Setonix.notes.set(ScoreNote, table.concat(lines, "\n"))
 end
 
@@ -219,7 +230,7 @@ local function finishRound()
       else
         seat.result = "loss"
       end
-      if seat.status ~= "left" then
+      if not seat.bot and seat.status ~= "left" then
         reply(seat.id, "Dealer " .. dealerScore .. " · You " .. total .. " · " .. seat.result)
       end
     end
@@ -237,7 +248,7 @@ local function finishRound()
         seat.result = "left"
       elseif score(seat.hand) == best and best > 0 then
         seat.result = "win"
-        table.insert(winners, tostring(seat.id))
+        table.insert(winners, seatName(seat))
       else
         seat.result = "loss"
       end
@@ -250,7 +261,10 @@ end
 local function advance()
   while Round.turn <= #Round.players do
     local seat = currentSeat()
-    if seat.status == "waiting" then
+    if seat.bot and seat.status == "waiting" then
+      while score(seat.hand) < 17 and draw(seat.hand) do end
+      seat.status = score(seat.hand) > MaxScore and "bust" or "stood"
+    elseif seat.status == "waiting" then
       seat.status = "playing"
       if #Round.players > 1 then reply(seat.id, "Your turn · row " .. Round.turn .. " · " .. score(seat.hand) .. " points") end
       return
@@ -260,11 +274,11 @@ local function advance()
   finishRound()
 end
 
-local function closeRules()
-  if not RulesDialog then return end
-  local dialog = RulesDialog
-  RulesDialog = nil
-  Setonix.send(Setonix.server.events.dialogsClosed({dialog}), Round.host)
+local function closeMenu()
+  if not Menu then return end
+  local dialog = Menu
+  Menu = nil
+  Setonix.send(Setonix.server.events.dialogsClosed({dialog.id}), Round.host)
 end
 
 local function start(id)
@@ -277,7 +291,7 @@ local function start(id)
     reply(id, "Join the game before dealing.")
     return
   end
-  closeRules()
+  closeMenu()
   local previousRows = Round.rows or 1
   -- Clear old hands before reducing the bounds.
   for row = 1, previousRows do
@@ -299,6 +313,10 @@ local function start(id)
   while #Round.players > maxPlayers do
     local seat = table.remove(Round.players)
     reply(seat.id, "The table is full. You can join a later round.")
+  end
+  -- Bots never consume a network channel or displace a human player.
+  for index = 1, math.min(Round.bots, maxPlayers - #Round.players) do
+    table.insert(Round.players, {bot = index, hand = {}, status = "waiting"})
   end
   for _ = 1, 2 do
     for _, seat in ipairs(Round.players) do draw(seat.hand) end
@@ -364,7 +382,7 @@ local function reconcile(excluded)
   if Round.phase ~= "playing" then return end
   local ids = onlineIds(excluded)
   for _, seat in ipairs(Round.players) do
-    if seat.status ~= "left" and not table.find(ids, seat.id) then
+    if not seat.bot and seat.status ~= "left" and not table.find(ids, seat.id) then
       seat.status = "left"
     end
   end
@@ -389,34 +407,48 @@ for name, handler in pairs({start = start, hit = hit, stand = stand}) do
   Setonix.events.action("blackjack_" .. name, action(function(event) handler(event.source) end))
 end
 
-Setonix.events.action("blackjack_rules", Setonix.events.guard(function(event)
-  if event.source ~= Round.host or Round.phase == "playing" or RulesDialog then return end
-  RulesSerial += 1
-  RulesDialog = "blackjack_rules_" .. RulesSerial
-  Setonix.send(Setonix.server.events.dialogOpened({
-    id = RulesDialog,
-    title = "Blackjack rules",
-    actions = {
-      {id = "dealer", label = "Dealer"},
-      {id = "competitive", label = "Competition"},
-    },
-  }), event.source)
-end, ActionLock))
+local function registerMenu(name, title, choices)
+  Setonix.events.action("blackjack_" .. name, Setonix.events.guard(function(event)
+    if event.source ~= Round.host or Round.phase == "playing" or Menu then return end
+    MenuSerial += 1
+    Menu = {id = "blackjack_" .. name .. "_" .. MenuSerial, name = name, choices = choices}
+    Setonix.send(Setonix.server.events.dialogOpened({
+      id = Menu.id, title = title, actions = choices,
+    }), event.source)
+  end, ActionLock))
+end
 
-local chooseRules = Setonix.events.guard(function(event)
+registerMenu("rules", "Blackjack rules", {
+  {id = "dealer", label = "Dealer"},
+  {id = "competitive", label = "Competition"},
+})
+local botChoices = {{id = "0", label = "No bots"}}
+for n = 1, MaxBots do
+  table.insert(botChoices, {id = tostring(n), label = n == 1 and "1 bot" or n .. " bots"})
+end
+registerMenu("players", "Computer players", botChoices)
+
+local choose = Setonix.events.guard(function(event)
+  local menu = Menu
   local choice = event.value and event.value.buttonPressed
-  closeRules()
-  if choice ~= "dealer" and choice ~= "competitive" then return end
-  if Round.rules ~= choice then
-    Round.rules = choice
-    updateNotes()
-    save()
+  closeMenu()
+  for _, option in ipairs(menu.choices) do
+    if choice == option.id then
+      if menu.name == "players" then
+        Round.bots = tonumber(choice)
+      else
+        Round.rules = choice
+      end
+      updateNotes()
+      save()
+      return
+    end
   end
 end, ActionLock)
 
 Setonix.events.on("dialog_close_request", function(event)
-  if event.id == RulesDialog and event.source == Round.host and Round.phase ~= "playing" then
-    chooseRules(event)
+  if Menu and event.id == Menu.id and event.source == Round.host and Round.phase ~= "playing" then
+    choose(event)
   end
 end)
 
@@ -435,7 +467,7 @@ Setonix.events.on("objects_moved", action(function(event)
 end))
 
 Setonix.events.block({
-  "objects_spawned", "objects_removed", "cell_hide_changed", "object_index_changed",
+  "objects_spawned", "objects_removed", "cell_hide_changed", "cell_rotated", "object_index_changed",
   "shuffle_cell_request", "cell_roll_request", "boards_spawn_request",
   "board_remove_request", "board_move_request", "merge_strategy_changed",
   "table_bounds_changed", "table_removed", "table_renamed", "background_changed",
@@ -453,7 +485,7 @@ end)
 Setonix.events.on("user_left", function(event)
   Departed[event.player.id] = true
   Controls[event.player.id] = nil
-  if event.player.id == Round.host then RulesDialog = nil end
+  if event.player.id == Round.host then Menu = nil end
   if ActionLock.busy then return end
   ActionLock.busy = true
   local ok, failure = pcall(function()
@@ -467,7 +499,7 @@ end)
 
 Setonix.events.on("world_saving", save)
 Setonix.events.on("world_closing", function()
-  closeRules()
+  closeMenu()
   save()
   DealerCell:layout(nil)
   for row = 1, Round.rows or 1 do
@@ -480,6 +512,8 @@ end)
 local function validRound(state)
   if type(state) ~= "table" or state.version ~= 2 or type(state.tableName) ~= "string"
     or (state.rules ~= "competitive" and state.rules ~= "dealer")
+    or (state.bots ~= nil and (type(state.bots) ~= "number" or state.bots < 0
+      or state.bots > MaxBots or state.bots % 1 ~= 0))
     or not table.find({"ready", "playing", "finished"}, state.phase)
     or type(state.number) ~= "number" or state.number < 0 or state.number % 1 ~= 0
     or type(state.turn) ~= "number" or state.turn < 1 or state.turn % 1 ~= 0
@@ -498,14 +532,20 @@ local function validRound(state)
     return true
   end
   if not validCards(state.deck) or not validCards(state.dealer) then return false end
-  local ids = {}
-  for _, seat in ipairs(state.players) do
-    if type(seat) ~= "table" or type(seat.id) ~= "number" or seat.id % 1 ~= 0
-      or ids[seat.id] or not validCards(seat.hand)
+  local ids, bots = {}, 0
+  for row, seat in ipairs(state.players) do
+    if type(seat) ~= "table" or not validCards(seat.hand)
       or not table.find({"waiting", "playing", "stood", "blackjack", "bust", "left"}, seat.status) then
       return false
     end
-    ids[seat.id] = true
+    if seat.bot ~= nil then
+      bots += 1
+      if row == 1 or seat.bot ~= bots or bots > MaxBots or seat.id ~= nil
+        or (state.phase == "playing" and (row <= state.turn or bots > (state.bots or 0))) then return false end
+    else
+      if bots > 0 or type(seat.id) ~= "number" or seat.id % 1 ~= 0 or ids[seat.id] then return false end
+      ids[seat.id] = true
+    end
   end
   if state.phase == "playing" and (state.turn > #state.players or #state.players == 0) then return false end
   if state.rows ~= nil and (type(state.rows) ~= "number" or state.rows < 1 or state.rows > 26 or state.rows % 1 ~= 0) then return false end
@@ -520,10 +560,11 @@ end
 local saved = Setonix.storage.get(StorageKey)
 if validRound(saved) then
   Round = saved
+  Round.bots = Round.bots or 0
 else
   local minimum, maximum = Setonix.tables.current():bounds()
   Round = {
-    version = 2, tableName = Setonix.state.tableName(), rules = "competitive",
+    version = 2, tableName = Setonix.state.tableName(), rules = "competitive", bots = 0,
     number = 0, phase = "ready", players = {}, deck = newDeck(), dealer = {}, turn = 1,
     previousMin = minimum and {x = minimum.x, y = minimum.y},
     previousMax = maximum and {x = maximum.x, y = maximum.y},

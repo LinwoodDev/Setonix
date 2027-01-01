@@ -4,6 +4,28 @@
     "offset": [448, 96],
     "size": [32, 32]
   },
+  "stackArt": {
+    "texture": "figures/cards.png",
+    "size": [32, 32],
+    "top": [
+      { "source": [7, 4], "sourceSize": [1, 1], "offset": [7, 3], "size": [18, 26] },
+      { "source": [8, 4], "sourceSize": [16, 10], "offset": [7, 5], "size": [10, 7] },
+      { "source": [8, 16], "sourceSize": [16, 13], "offset": [17, 5], "size": [8, 7] }
+    ],
+    "bottom": [
+      { "source": [7, 4], "sourceSize": [1, 1], "offset": [7, 3], "size": [18, 26] },
+      { "source": [8, 4], "sourceSize": [16, 10], "offset": [7, 20], "size": [10, 7] },
+      { "source": [8, 16], "sourceSize": [16, 13], "offset": [17, 20], "size": [8, 7] }
+    ],
+    "right": [
+      { "source": [7, 4], "sourceSize": [1, 1], "offset": [7, 3], "size": [18, 26] },
+      { "source": [8, 4], "sourceSize": [16, 25], "offset": [13, 6], "size": [12, 19] }
+    ],
+    "left": [
+      { "source": [7, 4], "sourceSize": [1, 1], "offset": [7, 3], "size": [18, 26] },
+      { "source": [8, 4], "sourceSize": [16, 25], "offset": [7, 6], "size": [12, 19] }
+    ]
+  },
   "variations": {
     "heart": {
       "category": "heart",

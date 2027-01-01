@@ -38,7 +38,7 @@ Setonix is a table sandbox game where you can decide how to play. Spawn cards ev
 - **Games and templates:** Save and resume worlds, import and export `.stnx` files, and reuse a prepared setup as a template.
 - **Tables and teams:** Organize multiple tables, restrict playing areas, bookmark waypoints, and use team-private cells for hidden hands.
 - **Notes and chat:** Keep Markdown rules and live game actions beside the board, link between notes, and chat with other players.
-- **Game modes:** Play scripted Chess with legal moves and special rules, or Blackjack with competitive and dealer rules. Add custom Luau rules on native platforms, the web, and dedicated servers.
+- **Game modes:** Play Chess and [32 card games](https://setonix.world/docs/v1/card-games/), including Skat, Doppelkopf, Poker, and Klondike. Switch variants from the table or add custom Luau rules on native platforms, the web, and dedicated servers.
 - **Multiplayer** lets you host a Swamp room in the browser or a native app, host a WebSocket game on a native device, join LAN games, or run a dedicated server with roles, moderation, and persistent bans.
 - **Local identities:** Authenticate with public-key accounts and move identities between devices using passphrase-encrypted backups.
 - **Custom packs:** Create figures, textures, decks, boards, backgrounds, translations, and modes in shareable content packs.

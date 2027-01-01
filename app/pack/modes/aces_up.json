@@ -1,0 +1,11 @@
+{
+  "script": "aces_up.luau",
+  "players": { "min": 1, "max": 1 },
+  "libraries": ["cards.luau"],
+  "preview": "textures/games/aces_up.png",
+  "tables": { "": {} },
+  "markers": {
+    "selection": [{ "type": "corners", "color": "#FFBD4F" }],
+    "move": [{ "type": "border", "color": "#49E1B7", "scale": 0.96 }]
+  }
+}

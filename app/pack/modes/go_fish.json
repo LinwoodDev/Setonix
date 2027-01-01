@@ -1,0 +1,11 @@
+{
+  "script": "go_fish.luau",
+  "players": { "min": 1, "max": 2, "recommended": 2 },
+  "libraries": ["cards.luau"],
+  "preview": "textures/games/go_fish.png",
+  "tables": { "": { "background": "core:grid" } },
+  "markers": {
+    "selection": [{ "type": "corners", "color": "#FFBD4F" }],
+    "move": [{ "type": "border", "color": "#49E1B7", "scale": 0.96 }]
+  }
+}

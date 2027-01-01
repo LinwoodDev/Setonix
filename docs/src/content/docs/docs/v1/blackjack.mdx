@@ -1,21 +1,42 @@
 ---
 title: Blackjack
-description: Play the built-in blackjack mode with player competition or dealer rules.
+description: Deal a round for friends, add computer players, and play Competition or Dealer rules.
 ---
 
-Select **Blackjack** as the world’s game mode, then choose **Deal**. Every participant receives two cards. The deck is at the top left with the dealer’s hand beside it in dealer mode. Each player has a numbered row below the deck. Use the toolbar to play your turn. The Blackjack note shows scores and whose turn it is.
+Open **Games** and press **Play** on **Blackjack**. Aim for 21 without going over. To try a round alone, choose **Rules → Dealer** and then **Deal**. To compete for the highest total, keep **Competition** and invite friends or add bots.
 
-Choose **Hit** to draw another card or **Stand** to keep your hand. Aces count as 1 or 11, face cards as 10, and other cards as their number. Reaching 21 or going over it ends your turn automatically. On your turn, you can also select the deck and tap the highlighted row, or drag the top card to that row.
+## Set up the table
 
-Between rounds the host can choose **Rules** on the toolbar and select **Competition** or **Dealer** in the dialog.
+Before the first deal and between rounds, the host can use **Rules** and **Players** on the toolbar. In a local or app-hosted game, the local player is the host. On a dedicated server, the first connected player takes that role. If the host leaves, another connected player takes over.
 
-- **Competition** (default) — players compete for the highest score at or below 21. Equal best scores share the win. If everybody busts, nobody wins.
-- **Dealer** — each player competes against the dealer. The dealer hides their second card until the player turns finish, then draws until reaching 17 and stands on soft 17. A two-card blackjack beats a 21 made with more cards. Equal totals push; a dealer blackjack pushes another blackjack and beats other hands. If the dealer starts with blackjack, the round ends immediately.
+1. Choose **Rules** to select **Competition** or **Dealer**.
+2. Open **Players** and choose **No bots** or a limit of one, two or three bots. The default is **No bots**. People get seats first. Bots fill available places up to the limit and stand on 17 or more.
+3. [Invite friends](/docs/v1/multiplayer/) and wait for them to connect. Anyone at the table can choose **Deal** to start.
 
-The local player is the host for offline or peer-hosted play. On a dedicated server, the first connected player controls the rules. If that player disconnects, control passes to the next connected player.
+| Rules | Player seats | How to win |
+| --- | --- | --- |
+| Competition | Up to 26 | Finish with the highest total of 21 or less. Tied leaders share the win. If everyone goes over, nobody wins. |
+| Dealer | Up to 25 | Beat the dealer's hand without going over 21. A two-card blackjack beats a 21 made with more cards. Equal hands push, which means a tie. |
 
-The **Blackjack** note shows the current turn, scores, results and rules. On small screens, swipe up or tap the handle to read it. Cards and results stay visible until someone chooses **Next round**.
+The seat limit includes bots. In **Dealer**, the dealer has a separate hand even with **No bots** selected.
 
-Players joining during a round spectate until the next deal. Disconnected players forfeit their hands and the turn advances. The shuffled deck, player hands, dealer hand, current turn and chosen rules survive saving and script reloads. Old saves from the previous blackjack implementation begin a fresh round.
+## Play your hand
 
-The mode restricts the table and camera to the playing area and disables sandbox card and note editing. Leaving the mode restores the previous table bounds and enables the sandbox toolbar.
+Everyone starts with two cards. The deck is at the top left. The dealer's hand appears beside it in **Dealer**. Player hands are face up in numbered rows below the deck. Check the **Blackjack** note to find your row and the current turn. On a small screen, swipe up or tap the handle to read it.
+
+Aces count as 1 or 11, whichever gives the best total without going over. Jacks, queens and kings count as 10. Other cards count at face value.
+
+- Choose **Hit** to take one more card. You can also tap the deck and then your highlighted row, or drag the top card to that row.
+- Choose **Stand** to keep your total and end your turn. If the deck runs out, everyone still playing must stand.
+
+Reaching 21 ends your turn automatically. Going over 21 is a bust and loses the hand.
+
+## Finish the round
+
+In **Dealer**, the second dealer card stays face down during player turns. A dealer blackjack ends the round immediately. Only another blackjack pushes against it. Otherwise, after the players finish, the dealer reveals the hidden card and draws until reaching 17 if anyone is still in contention. The dealer stands on soft 17, such as an ace and a six.
+
+The note shows the scores and results. The cards stay on the table until someone chooses **Next round**. Players who join during a round can watch and take a seat at the next deal if space allows. A disconnected player forfeits their hand. If it was their turn, play moves on.
+
+Saving the game preserves the deck, hands, current turn, rules and bot limit. Saves from the original version of Blackjack start a fresh round.
+
+Blackjack limits the camera to the playing area and disables sandbox editing of cards and the score note. When you leave Blackjack, the previous table bounds and sandbox controls return. For games that reserve a fixed number of seats before play, see [card games](/docs/v1/card-games/).

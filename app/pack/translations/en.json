@@ -31,17 +31,29 @@
     }
   },
   "decks": {
+    "durak": {
+      "name": "Durak",
+      "description": "36 cards, six to ace in every suit."
+    },
+    "euchre": {
+      "name": "Euchre and Sixty-Six",
+      "description": "24 cards, nine to ace in every suit."
+    },
+    "schnapsen": {
+      "name": "Schnapsen",
+      "description": "20 cards, ten to ace in every suit."
+    },
     "doko": {
-      "name": "Dummkopf",
-      "description": "A deck of cards for playing Doppelkopf"
+      "name": "Doppelkopf",
+      "description": "40 cards, two of each rank from ten to ace in every suit."
     },
     "doko9": {
-      "name": "Dummkopf with 9",
-      "description": "A deck of cards for playing Doppelkopf including the nines"
+      "name": "Doppelkopf with nines",
+      "description": "48 cards, two of each rank from nine to ace in every suit."
     },
     "full": {
       "name": "Full",
-      "description": "A standard deck of 52 playing cards with 3 joker."
+      "description": "A standard deck of 52 playing cards plus 3 jokers."
     },
     "poker": {
       "name": "Poker",
@@ -49,7 +61,7 @@
     },
     "skat": {
       "name": "Skat",
-      "description": "A deck with 32 cards for playing Skat."
+      "description": "32 cards for Skat, Schafkopf, Schwimmen or Mau-Mau."
     },
     "dices": {
       "name": "Dices",
@@ -361,10 +373,136 @@
   },
   "modes": {
     "chess": {
-      "name": "Chess"
+      "name": "Chess",
+      "description": "Checkmate the king"
     },
     "blackjack": {
-      "name": "Blackjack"
+      "name": "Blackjack",
+      "description": "Get close to 21 without going over"
+    },
+    "aces_up": {
+      "name": "Aces Up",
+      "description": "Keep only the four aces"
+    },
+    "crazy_eights": {
+      "name": "Crazy Eights",
+      "description": "Shed your hand or switch to Mau-Mau"
+    },
+    "elevens": {
+      "name": "Elevens",
+      "description": "Make pairs that total 11"
+    },
+    "fifteen": {
+      "name": "Fifteen",
+      "description": "Claim three cards totaling 15"
+    },
+    "go_fish": {
+      "name": "Go Fish",
+      "description": "Collect four of a kind"
+    },
+    "golf": {
+      "name": "Golf",
+      "description": "Clear seven columns"
+    },
+    "higher_lower": {
+      "name": "Higher or Lower",
+      "description": "Predict the next rank"
+    },
+    "pairs": {
+      "name": "Pairs",
+      "description": "Find identical cards"
+    },
+    "poker_squares": {
+      "name": "Poker Squares",
+      "description": "Build ten poker hands"
+    },
+    "pyramid": {
+      "name": "Pyramid",
+      "description": "Make pairs that total 13"
+    },
+    "sevens": {
+      "name": "Sevens",
+      "description": "Build each suit from seven"
+    },
+    "doppelkopf": {
+      "name": "Doppelkopf",
+      "description": "Find your partner and win tricks"
+    },
+    "durak": {
+      "name": "Durak",
+      "description": "Beat each attack or take the cards"
+    },
+    "freecell": {
+      "name": "FreeCell",
+      "description": "Use four cells to free the aces"
+    },
+    "rummy": {
+      "name": "Rummy",
+      "description": "Form melds in Rummy, Rommé or Gin Rummy"
+    },
+    "hearts": {
+      "name": "Hearts",
+      "description": "Avoid hearts and the queen of spades"
+    },
+    "klondike": {
+      "name": "Klondike",
+      "description": "Build four suits in classic solitaire"
+    },
+    "old_maid": {
+      "name": "Old Maid",
+      "description": "Avoid the odd card in Schwarzer Peter"
+    },
+    "poker": {
+      "name": "Poker",
+      "description": "Win the pot in Texas Hold’em or Omaha"
+    },
+    "schwimmen": {
+      "name": "Schwimmen",
+      "description": "Reach 31 in one suit"
+    },
+    "skat": {
+      "name": "Skat",
+      "description": "Bid for the skat and play your contract"
+    },
+    "spades": {
+      "name": "Spades",
+      "description": "Bid tricks and meet your contract"
+    },
+    "spider": {
+      "name": "Spider",
+      "description": "Clear eight runs from king to ace"
+    },
+    "war": {
+      "name": "War",
+      "description": "Capture the deck in high-card battles"
+    },
+    "bridge": {
+      "name": "Bridge",
+      "description": "Bid a contract or play Minibridge"
+    },
+    "canasta": {
+      "name": "Canasta",
+      "description": "Meld seven cards of the same rank"
+    },
+    "cribbage": {
+      "name": "Cribbage",
+      "description": "Peg points and count your crib"
+    },
+    "euchre": {
+      "name": "Euchre",
+      "description": "Call trump and win three tricks"
+    },
+    "schafkopf": {
+      "name": "Schafkopf",
+      "description": "Call an ace, Wenz or a suit solo"
+    },
+    "schnapsen": {
+      "name": "Schnapsen",
+      "description": "Reach 66 points or play Sixty-Six"
+    },
+    "whist": {
+      "name": "Whist",
+      "description": "Win seven tricks with North"
     }
   }
 }

@@ -1,5 +1,6 @@
 {
   "script": "chess.luau",
+  "players": { "min": 2, "max": 2 },
   "markers": {
     "selection": [
       { "type": "corners", "color": "#FFBD4F", "scale": 0.94 }
