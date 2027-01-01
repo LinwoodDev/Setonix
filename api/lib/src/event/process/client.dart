@@ -31,15 +31,6 @@ bool _containsCell(WorldState state, String table, VectorDefinition cell) =>
 bool _hasTable(WorldState state, String table) =>
     table == state.tableName || state.data.getTable(table) != null;
 
-bool _canMerge(WorldState state, CellMergeStrategyChanged event) {
-  final table = state.getTableOrDefault(event.cell.table);
-  final strategy = event.strategy;
-  if (strategy is! LayoutCellMergeStrategy) {
-    return table.containsCell(event.cell.position);
-  }
-  return table.canMerge(event.cell.position, strategy.direction, event.span);
-}
-
 bool isValidClientEvent(
   WorldEvent event,
   Channel channel,
@@ -97,6 +88,9 @@ bool isValidClientEvent(
                 1,
           ),
         ),
+  CellRotated() =>
+    event.isValidFor(state) && state.isCellVisible(event.cell, channel),
+  ObjectsRemoved() => event.isValidFor(state),
   CellHideChanged() =>
     _containsCell(state, event.cell.table, event.cell.position) &&
         (event.object?.inRange(
@@ -120,7 +114,7 @@ bool isValidClientEvent(
               1,
         ) &&
         _containsCell(state, event.cell.table, event.cell.position),
-  CellMergeStrategyChanged() => _canMerge(state, event),
+  CellMergeStrategyChanged() => event.isValidFor(state),
   TableBoundsChanged() => _hasTable(state, event.table),
   TeamRemoved() => state.info.teams.containsKey(event.team),
   PacksChangeRequest() =>
@@ -195,30 +189,55 @@ class KickServerResponse extends ServerResponse {
   const KickServerResponse(this.message, {this.kicked = const {}});
 }
 
-HybridWorldEvent _hybridProtectPacket(HybridWorldEvent event) =>
-    switch (event) {
-      ObjectsSpawned() => event.copyWith(
-        objects: event.objects.map((cell, objects) {
-          final protectedObjects = objects
-              .map((e) => e.hidden ? e.copyWith(variation: null) : e)
-              .toList();
-          return MapEntry(cell, protectedObjects);
-        }),
-      ),
-      _ => event,
-    };
+bool _hasHiddenFace(GameObject object) =>
+    object.hidden && object.variation != null;
+
+List<GameObject> _protectObjects(List<GameObject> objects) => [
+  for (final object in objects)
+    _hasHiddenFace(object) ? object.copyWith(variation: null) : object,
+];
+
+// Join snapshots are already protected per player. A mode change can send
+// the original table directly, so redact any remaining hidden faces too.
+GameTable _protectSnapshot(GameTable table) {
+  Map<VectorDefinition, TableCell>? cells;
+  for (final entry in table.cells.entries) {
+    final cell = entry.value;
+    if (!cell.objects.any(_hasHiddenFace)) continue;
+    cells ??= Map.of(table.cells);
+    cells[entry.key] = cell.copyWith(objects: _protectObjects(cell.objects));
+  }
+  return cells == null ? table : table.copyWith.cellsBox(content: cells);
+}
 
 ServerWorldEvent protectServerEvent(ServerWorldEvent event) => switch (event) {
-  HybridWorldEvent() => _hybridProtectPacket(event),
-  ObjectsChanged() => event.copyWith(
-    objects: event.objects
-        .map(
-          (object) => object.hidden ? object.copyWith(variation: null) : object,
-        )
-        .toList(),
+  WorldInitialized(table: final table?) => event.copyWith(
+    table: _protectSnapshot(table),
   ),
+  ObjectsSpawned() => event.copyWith(
+    objects: event.objects.map(
+      (cell, objects) => MapEntry(cell, _protectObjects(objects)),
+    ),
+  ),
+  ObjectsChanged() => event.copyWith(objects: _protectObjects(event.objects)),
   _ => event,
 };
+
+// StringNetworkerPlugin transports one byte per code unit. Escaping each
+// UTF-16 unit separately keeps supplementary characters as JSON surrogate
+// pairs and lets existing clients decode the same ASCII wire format.
+final _nonAsciiCodeUnit = RegExp(r'[^\x00-\x7f]');
+
+String encodeNetworkEvent(WorldEvent event) {
+  final outgoing = event is ServerWorldEvent
+      ? protectServerEvent(event)
+      : event;
+  final json = outgoing.toJson();
+  return json.replaceAllMapped(_nonAsciiCodeUnit, (match) {
+    final unit = json.codeUnitAt(match.start);
+    return '\\u${unit.toRadixString(16).padLeft(4, '0')}';
+  });
+}
 
 class UpdateServerResponse extends ServerResponse {
   final NetworkerPacket<ServerWorldEvent>? main;

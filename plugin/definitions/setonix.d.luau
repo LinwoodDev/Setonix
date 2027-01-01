@@ -27,6 +27,25 @@ export type SetonixState = {
 	currentTable: () -> any,
 }
 
+export type SetonixStackedCellMergeStrategy = {
+	type: "StackedCellMergeStrategy",
+	startEdge: ("top" | "right" | "bottom" | "left")?,
+	visiblePercentage: number?,
+	firstRow: number?,
+	lastRow: number?,
+	spacing: {x: number, y: number}?,
+}
+
+export type SetonixDistributeCellMergeStrategy = {
+	type: "DistributeCellMergeStrategy",
+	direction: ("horizontal" | "vertical")?,
+	reverse: boolean?,
+	maxCards: number?,
+	fillVariableSpace: boolean?,
+}
+
+export type SetonixLayoutCellMergeStrategy = SetonixStackedCellMergeStrategy | SetonixDistributeCellMergeStrategy
+
 export type SetonixCell = {
   table: string, x: number, y: number,
   key: (self: SetonixCell) -> string,
@@ -37,6 +56,7 @@ export type SetonixCell = {
   raw: (self: SetonixCell) -> any,
   objects: (self: SetonixCell) -> {any},
   tiles: (self: SetonixCell) -> {any},
+  quarterTurns: (self: SetonixCell) -> number,
   isEmpty: (self: SetonixCell) -> boolean,
   topObject: (self: SetonixCell) -> any?,
   object: (self: SetonixCell, index: number?) -> any?,
@@ -46,7 +66,8 @@ export type SetonixCell = {
   spawn: (self: SetonixCell, objects: any, target: number?) -> (),
   spawnObject: (self: SetonixCell, asset: string, options: any?, target: number?) -> (),
   setObjects: (self: SetonixCell, objects: any, target: number?) -> (),
-  layout: (self: SetonixCell, strategy: any?, span: number?, target: number?) -> (),
+  layout: (self: SetonixCell, strategy: SetonixLayoutCellMergeStrategy?, span: number?, target: number?) -> (),
+  rotate: (self: SetonixCell, quarterTurns: number?, target: number?) -> (),
   remove: (self: SetonixCell, objects: any?, target: number?) -> (),
   clear: (self: SetonixCell, target: number?) -> (),
   show: (self: SetonixCell, object: number?, target: number?) -> (),
@@ -121,8 +142,17 @@ export type SetonixBoardMove = {
 	targets: {{cell: SetonixBoardCell, marker: string?}},
 }
 
+export type SetonixBoardView = {
+	cells: {[string]: {objects: {any}?, tiles: {any}?, merge: any?, quarterTurns: number?}}?,
+	background: (string | {namespace: string, id: string})?,
+	minCell: (string | {number} | {x: number, y: number})?,
+	maxCell: (string | {number} | {x: number, y: number})?,
+}
+
 export type SetonixBoardHints = {
 	table: string?,
+	stacks: SetonixStackedCellMergeStrategy?,
+	view: SetonixBoardView?,
 	moves: {SetonixBoardMove}?,
 	markers: {{cell: SetonixBoardCell, marker: string}}?,
 }
@@ -147,12 +177,13 @@ export type SetonixServerEvents = {
 	noteChanged: (name: string, content: string) -> any,
 	noteRemoved: (name: string) -> any,
 	objectsChanged: (cell: any, objects: any) -> any,
-	mergeStrategyChanged: (cell: any, strategy: any?, span: number?) -> any,
+	mergeStrategyChanged: (cell: any, strategy: SetonixLayoutCellMergeStrategy?, span: number?) -> any,
 	objectsSpawned: (table_name: string, objects: any) -> any,
 	objectsSpawnedAt: (cell: any, objects: any) -> any,
 	objectsRemoved: (cell: any, objects: any?) -> any,
 	objectsMoved: (from_cell: any, to_cell: any, objects: any, target: any?) -> any,
 	cellHideChanged: (cell: any, hide: boolean?, object: number?) -> any,
+	cellRotated: (cell: any, quarterTurns: number?) -> any,
 	message: (message: string, author: any?) -> any,
 	toolbarUpdated: (toolbar: SetonixToolbar?) -> any,
 	boardTilesSpawned: (table_name: string, tiles: any) -> any,

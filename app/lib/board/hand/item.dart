@@ -156,7 +156,6 @@ abstract class HandItem<T> extends PositionComponent
   Vector2? targetPosition;
   double? targetAngle;
   double? targetWidth;
-  bool _isHovered = false;
 
   HandItem({required this.item})
     : super(size: Vector2(100, 0), anchor: Anchor.bottomCenter);
@@ -245,12 +244,12 @@ abstract class HandItem<T> extends PositionComponent
   }
 
   bool get _isTopmostHovered {
-    if (!_isHovered) return false;
+    if (!isHovered) return false;
     final p = parent;
     if (p == null) return true;
     for (final child in p.children.toList().reversed) {
       if (child == this) return true;
-      if (child is HandItem && child._isHovered) return false;
+      if (child is HandItem && child.isHovered) return false;
     }
     return true;
   }
@@ -303,16 +302,6 @@ abstract class HandItem<T> extends PositionComponent
     } else {
       _label.displayOpacity = targetOpacity;
     }
-  }
-
-  @override
-  void onHoverEnter() {
-    _isHovered = true;
-  }
-
-  @override
-  void onHoverExit() {
-    _isHovered = false;
   }
 
   void updateWidth(double width) {

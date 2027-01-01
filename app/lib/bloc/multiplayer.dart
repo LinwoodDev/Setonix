@@ -191,7 +191,7 @@ class MultiplayerCubit extends Cubit<MultiplayerState> {
   }) async {
     final transformer = NetworkerPipeTransformer<String, WorldEvent>(
       WorldEventMapper.fromJson,
-      (e) => (e is ServerWorldEvent ? protectServerEvent(e) : e).toJson(),
+      encodeNetworkEvent,
     );
     final pipe = SimpleNetworkerPipe<WorldEvent>();
     final connectedState = MultiplayerConnectedState(

@@ -61,7 +61,7 @@ The normal regression suites cover scripting and game behavior:
 ```sh
 cd ../server
 FRB_DART_LOAD_EXTERNAL_LIBRARY_NATIVE_LIB_DIR="$PWD/../plugin/rust/target/release" \
-  dart test test/scripting_test.dart test/blackjack_test.dart test/chess_test.dart
+  dart test test/scripting_test.dart test/game_modes/blackjack_test.dart test/game_modes/chess_test.dart
 ```
 
 Also verify the release app in a browser: create Blackjack, Deal, Hit, Stand,

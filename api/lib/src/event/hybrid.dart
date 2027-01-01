@@ -139,6 +139,19 @@ final class CellHideChanged extends HybridWorldEvent
             .elementAtOrNull(object!);
 }
 
+@MappableClass(hook: QuarterTurnsHook())
+final class CellRotated extends HybridWorldEvent with CellRotatedMappable {
+  final GlobalVectorDefinition cell;
+
+  /// Relative clockwise quarter turns. Negative values turn counterclockwise.
+  final int quarterTurns;
+
+  CellRotated(this.cell, {this.quarterTurns = 1});
+
+  bool isValidFor(WorldState state) =>
+      state.getTable(cell.table)?.containsCell(cell.position) ?? false;
+}
+
 @MappableClass()
 final class ObjectIndexChanged extends HybridWorldEvent
     with ObjectIndexChangedMappable {
@@ -183,10 +196,14 @@ final class TeamRemoved extends HybridWorldEvent with TeamRemovedMappable {
 final class CellMergeStrategyChanged extends HybridWorldEvent
     with CellMergeStrategyChangedMappable {
   final GlobalVectorDefinition cell;
-  final CellMergeStrategy? strategy;
+  final LayoutCellMergeStrategy? strategy;
   final int span;
 
   CellMergeStrategyChanged(this.cell, this.strategy, {this.span = 1});
+
+  bool isValidFor(WorldState state) => state
+      .getTableOrDefault(cell.table)
+      .canMerge(cell.position, strategy, span);
 }
 
 @MappableClass()
@@ -208,6 +225,17 @@ final class ObjectsRemoved extends HybridWorldEvent
     : objects = object == null ? null : [object];
 
   ObjectsRemoved object(int object) => copyWith(objects: [...?objects, object]);
+
+  bool isValidFor(WorldState state) {
+    final table = state.getTable(cell.table);
+    if (table == null || !table.containsCell(cell.position)) return false;
+    final indices = objects;
+    if (indices == null) return true;
+    final count = table.getCell(cell.position).objects.length;
+    return indices.length <= count &&
+        indices.every((i) => i >= 0 && i < count) &&
+        indices.toSet().length == indices.length;
+  }
 
   Map<int, GameObject>? getObjects(WorldState state) {
     if (objects == null) return null;

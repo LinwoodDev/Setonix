@@ -96,19 +96,30 @@ class TableCellMapper extends ClassMapperBase<TableCell> {
     _$merge,
     opt: true,
   );
+  static int _$quarterTurns(TableCell v) => v.quarterTurns;
+  static const Field<TableCell, int> _f$quarterTurns = Field(
+    'quarterTurns',
+    _$quarterTurns,
+    opt: true,
+    def: 0,
+  );
 
   @override
   final MappableFields<TableCell> fields = const {
     #objects: _f$objects,
     #tiles: _f$tiles,
     #merge: _f$merge,
+    #quarterTurns: _f$quarterTurns,
   };
 
+  @override
+  final MappingHook hook = const QuarterTurnsHook();
   static TableCell _instantiate(DecodingData data) {
     return TableCell(
       objects: data.dec(_f$objects),
       tiles: data.dec(_f$tiles),
       merge: data.dec(_f$merge),
+      quarterTurns: data.dec(_f$quarterTurns),
     );
   }
 
@@ -184,6 +195,7 @@ abstract class TableCellCopyWith<$R, $In extends TableCell, $Out>
     List<GameObject>? objects,
     List<BoardTile>? tiles,
     CellMergeStrategy? merge,
+    int? quarterTurns,
   });
   TableCellCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
@@ -219,11 +231,13 @@ class _TableCellCopyWithImpl<$R, $Out>
     List<GameObject>? objects,
     List<BoardTile>? tiles,
     Object? merge = $none,
+    int? quarterTurns,
   }) => $apply(
     FieldCopyWithData({
       if (objects != null) #objects: objects,
       if (tiles != null) #tiles: tiles,
       if (merge != $none) #merge: merge,
+      if (quarterTurns != null) #quarterTurns: quarterTurns,
     }),
   );
   @override
@@ -231,6 +245,7 @@ class _TableCellCopyWithImpl<$R, $Out>
     objects: data.get(#objects, or: $value.objects),
     tiles: data.get(#tiles, or: $value.tiles),
     merge: data.get(#merge, or: $value.merge),
+    quarterTurns: data.get(#quarterTurns, or: $value.quarterTurns),
   );
 
   @override
@@ -541,7 +556,6 @@ class CellMergeStrategyMapper extends ClassMapperBase<CellMergeStrategy> {
       MapperContainer.globals.use(_instance = CellMergeStrategyMapper._());
       MergedCellStrategyMapper.ensureInitialized();
       LayoutCellMergeStrategyMapper.ensureInitialized();
-      CellMergeDirectionMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -549,19 +563,8 @@ class CellMergeStrategyMapper extends ClassMapperBase<CellMergeStrategy> {
   @override
   final String id = 'CellMergeStrategy';
 
-  static CellMergeDirection _$direction(CellMergeStrategy v) => v.direction;
-  static const Field<CellMergeStrategy, CellMergeDirection> _f$direction =
-      Field(
-        'direction',
-        _$direction,
-        opt: true,
-        def: CellMergeDirection.vertical,
-      );
-
   @override
-  final MappableFields<CellMergeStrategy> fields = const {
-    #direction: _f$direction,
-  };
+  final MappableFields<CellMergeStrategy> fields = const {};
 
   static CellMergeStrategy _instantiate(DecodingData data) {
     throw MapperException.missingSubclass(
@@ -602,7 +605,7 @@ abstract class CellMergeStrategyCopyWith<
   $Out
 >
     implements ClassCopyWith<$R, $In, $Out> {
-  $R call({CellMergeDirection? direction});
+  $R call();
   CellMergeStrategyCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   );
@@ -617,7 +620,7 @@ class MergedCellStrategyMapper extends SubClassMapperBase<MergedCellStrategy> {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = MergedCellStrategyMapper._());
       CellMergeStrategyMapper.ensureInitialized().addSubMapper(_instance!);
-      CellMergeDirectionMapper.ensureInitialized();
+      VectorDefinitionMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -625,14 +628,14 @@ class MergedCellStrategyMapper extends SubClassMapperBase<MergedCellStrategy> {
   @override
   final String id = 'MergedCellStrategy';
 
-  static CellMergeDirection _$direction(MergedCellStrategy v) => v.direction;
-  static const Field<MergedCellStrategy, CellMergeDirection> _f$direction =
-      Field('direction', _$direction);
+  static VectorDefinition _$parent(MergedCellStrategy v) => v.parent;
+  static const Field<MergedCellStrategy, VectorDefinition> _f$parent = Field(
+    'parent',
+    _$parent,
+  );
 
   @override
-  final MappableFields<MergedCellStrategy> fields = const {
-    #direction: _f$direction,
-  };
+  final MappableFields<MergedCellStrategy> fields = const {#parent: _f$parent};
 
   @override
   final String discriminatorKey = 'type';
@@ -643,7 +646,7 @@ class MergedCellStrategyMapper extends SubClassMapperBase<MergedCellStrategy> {
       CellMergeStrategyMapper.ensureInitialized();
 
   static MergedCellStrategy _instantiate(DecodingData data) {
-    return MergedCellStrategy(data.dec(_f$direction));
+    return MergedCellStrategy(data.dec(_f$parent));
   }
 
   @override
@@ -720,8 +723,9 @@ abstract class MergedCellStrategyCopyWith<
   $Out
 >
     implements CellMergeStrategyCopyWith<$R, $In, $Out> {
+  VectorDefinitionCopyWith<$R, VectorDefinition, VectorDefinition> get parent;
   @override
-  $R call({CellMergeDirection? direction});
+  $R call({VectorDefinition? parent});
   MergedCellStrategyCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   );
@@ -737,11 +741,14 @@ class _MergedCellStrategyCopyWithImpl<$R, $Out>
   late final ClassMapperBase<MergedCellStrategy> $mapper =
       MergedCellStrategyMapper.ensureInitialized();
   @override
-  $R call({CellMergeDirection? direction}) =>
-      $apply(FieldCopyWithData({if (direction != null) #direction: direction}));
+  VectorDefinitionCopyWith<$R, VectorDefinition, VectorDefinition> get parent =>
+      $value.parent.copyWith.$chain((v) => call(parent: v));
+  @override
+  $R call({VectorDefinition? parent}) =>
+      $apply(FieldCopyWithData({if (parent != null) #parent: parent}));
   @override
   MergedCellStrategy $make(CopyWithData data) =>
-      MergedCellStrategy(data.get(#direction, or: $value.direction));
+      MergedCellStrategy(data.get(#parent, or: $value.parent));
 
   @override
   MergedCellStrategyCopyWith<$R2, MergedCellStrategy, $Out2> $chain<$R2, $Out2>(
@@ -763,7 +770,6 @@ class LayoutCellMergeStrategyMapper
       CellMergeStrategyMapper.ensureInitialized().addSubMapper(_instance!);
       StackedCellMergeStrategyMapper.ensureInitialized();
       DistributeCellMergeStrategyMapper.ensureInitialized();
-      CellMergeDirectionMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -771,28 +777,8 @@ class LayoutCellMergeStrategyMapper
   @override
   final String id = 'LayoutCellMergeStrategy';
 
-  static CellMergeDirection _$direction(LayoutCellMergeStrategy v) =>
-      v.direction;
-  static const Field<LayoutCellMergeStrategy, CellMergeDirection> _f$direction =
-      Field(
-        'direction',
-        _$direction,
-        opt: true,
-        def: CellMergeDirection.vertical,
-      );
-  static bool _$reverse(LayoutCellMergeStrategy v) => v.reverse;
-  static const Field<LayoutCellMergeStrategy, bool> _f$reverse = Field(
-    'reverse',
-    _$reverse,
-    opt: true,
-    def: false,
-  );
-
   @override
-  final MappableFields<LayoutCellMergeStrategy> fields = const {
-    #direction: _f$direction,
-    #reverse: _f$reverse,
-  };
+  final MappableFields<LayoutCellMergeStrategy> fields = const {};
 
   @override
   final String discriminatorKey = 'type';
@@ -842,7 +828,7 @@ abstract class LayoutCellMergeStrategyCopyWith<
 >
     implements CellMergeStrategyCopyWith<$R, $In, $Out> {
   @override
-  $R call({CellMergeDirection? direction, bool? reverse});
+  $R call();
   LayoutCellMergeStrategyCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   );
@@ -862,7 +848,8 @@ class StackedCellMergeStrategyMapper
       LayoutCellMergeStrategyMapper.ensureInitialized().addSubMapper(
         _instance!,
       );
-      CellMergeDirectionMapper.ensureInitialized();
+      FigureEdgeMapper.ensureInitialized();
+      CellSpacingMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -870,33 +857,46 @@ class StackedCellMergeStrategyMapper
   @override
   final String id = 'StackedCellMergeStrategy';
 
+  static FigureEdge _$startEdge(StackedCellMergeStrategy v) => v.startEdge;
+  static const Field<StackedCellMergeStrategy, FigureEdge> _f$startEdge = Field(
+    'startEdge',
+    _$startEdge,
+    opt: true,
+    def: FigureEdge.top,
+  );
   static int _$visiblePercentage(StackedCellMergeStrategy v) =>
       v.visiblePercentage;
   static const Field<StackedCellMergeStrategy, int> _f$visiblePercentage =
       Field('visiblePercentage', _$visiblePercentage, opt: true, def: 10);
-  static bool _$reverse(StackedCellMergeStrategy v) => v.reverse;
-  static const Field<StackedCellMergeStrategy, bool> _f$reverse = Field(
-    'reverse',
-    _$reverse,
+  static int? _$firstRow(StackedCellMergeStrategy v) => v.firstRow;
+  static const Field<StackedCellMergeStrategy, int> _f$firstRow = Field(
+    'firstRow',
+    _$firstRow,
     opt: true,
-    def: false,
   );
-  static CellMergeDirection _$direction(StackedCellMergeStrategy v) =>
-      v.direction;
-  static const Field<StackedCellMergeStrategy, CellMergeDirection>
-  _f$direction = Field(
-    'direction',
-    _$direction,
+  static int? _$lastRow(StackedCellMergeStrategy v) => v.lastRow;
+  static const Field<StackedCellMergeStrategy, int> _f$lastRow = Field(
+    'lastRow',
+    _$lastRow,
     opt: true,
-    def: CellMergeDirection.vertical,
+  );
+  static CellSpacing? _$spacing(StackedCellMergeStrategy v) => v.spacing;
+  static const Field<StackedCellMergeStrategy, CellSpacing> _f$spacing = Field(
+    'spacing',
+    _$spacing,
+    opt: true,
   );
 
   @override
   final MappableFields<StackedCellMergeStrategy> fields = const {
+    #startEdge: _f$startEdge,
     #visiblePercentage: _f$visiblePercentage,
-    #reverse: _f$reverse,
-    #direction: _f$direction,
+    #firstRow: _f$firstRow,
+    #lastRow: _f$lastRow,
+    #spacing: _f$spacing,
   };
+  @override
+  final bool ignoreNull = true;
 
   @override
   final String discriminatorKey = 'type';
@@ -908,9 +908,11 @@ class StackedCellMergeStrategyMapper
 
   static StackedCellMergeStrategy _instantiate(DecodingData data) {
     return StackedCellMergeStrategy(
+      startEdge: data.dec(_f$startEdge),
       visiblePercentage: data.dec(_f$visiblePercentage),
-      reverse: data.dec(_f$reverse),
-      direction: data.dec(_f$direction),
+      firstRow: data.dec(_f$firstRow),
+      lastRow: data.dec(_f$lastRow),
+      spacing: data.dec(_f$spacing),
     );
   }
 
@@ -987,11 +989,14 @@ abstract class StackedCellMergeStrategyCopyWith<
   $Out
 >
     implements LayoutCellMergeStrategyCopyWith<$R, $In, $Out> {
+  CellSpacingCopyWith<$R, CellSpacing, CellSpacing>? get spacing;
   @override
   $R call({
+    FigureEdge? startEdge,
     int? visiblePercentage,
-    bool? reverse,
-    CellMergeDirection? direction,
+    int? firstRow,
+    int? lastRow,
+    CellSpacing? spacing,
   });
   StackedCellMergeStrategyCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
@@ -1009,31 +1014,158 @@ class _StackedCellMergeStrategyCopyWithImpl<$R, $Out>
   late final ClassMapperBase<StackedCellMergeStrategy> $mapper =
       StackedCellMergeStrategyMapper.ensureInitialized();
   @override
+  CellSpacingCopyWith<$R, CellSpacing, CellSpacing>? get spacing =>
+      $value.spacing?.copyWith.$chain((v) => call(spacing: v));
+  @override
   $R call({
+    FigureEdge? startEdge,
     int? visiblePercentage,
-    bool? reverse,
-    CellMergeDirection? direction,
+    Object? firstRow = $none,
+    Object? lastRow = $none,
+    Object? spacing = $none,
   }) => $apply(
     FieldCopyWithData({
+      if (startEdge != null) #startEdge: startEdge,
       if (visiblePercentage != null) #visiblePercentage: visiblePercentage,
-      if (reverse != null) #reverse: reverse,
-      if (direction != null) #direction: direction,
+      if (firstRow != $none) #firstRow: firstRow,
+      if (lastRow != $none) #lastRow: lastRow,
+      if (spacing != $none) #spacing: spacing,
     }),
   );
   @override
   StackedCellMergeStrategy $make(CopyWithData data) => StackedCellMergeStrategy(
+    startEdge: data.get(#startEdge, or: $value.startEdge),
     visiblePercentage: data.get(
       #visiblePercentage,
       or: $value.visiblePercentage,
     ),
-    reverse: data.get(#reverse, or: $value.reverse),
-    direction: data.get(#direction, or: $value.direction),
+    firstRow: data.get(#firstRow, or: $value.firstRow),
+    lastRow: data.get(#lastRow, or: $value.lastRow),
+    spacing: data.get(#spacing, or: $value.spacing),
   );
 
   @override
   StackedCellMergeStrategyCopyWith<$R2, StackedCellMergeStrategy, $Out2>
   $chain<$R2, $Out2>(Then<$Out2, $R2> t) =>
       _StackedCellMergeStrategyCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
+/// @nodoc
+class CellSpacingMapper extends ClassMapperBase<CellSpacing> {
+  CellSpacingMapper._();
+
+  static CellSpacingMapper? _instance;
+  static CellSpacingMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = CellSpacingMapper._());
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'CellSpacing';
+
+  static double _$x(CellSpacing v) => v.x;
+  static const Field<CellSpacing, double> _f$x = Field('x', _$x);
+  static double _$y(CellSpacing v) => v.y;
+  static const Field<CellSpacing, double> _f$y = Field('y', _$y);
+
+  @override
+  final MappableFields<CellSpacing> fields = const {#x: _f$x, #y: _f$y};
+
+  static CellSpacing _instantiate(DecodingData data) {
+    return CellSpacing(x: data.dec(_f$x), y: data.dec(_f$y));
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static CellSpacing fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<CellSpacing>(map);
+  }
+
+  static CellSpacing fromJson(String json) {
+    return ensureInitialized().decodeJson<CellSpacing>(json);
+  }
+}
+
+/// @nodoc
+mixin CellSpacingMappable {
+  String toJson() {
+    return CellSpacingMapper.ensureInitialized().encodeJson<CellSpacing>(
+      this as CellSpacing,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return CellSpacingMapper.ensureInitialized().encodeMap<CellSpacing>(
+      this as CellSpacing,
+    );
+  }
+
+  CellSpacingCopyWith<CellSpacing, CellSpacing, CellSpacing> get copyWith =>
+      _CellSpacingCopyWithImpl<CellSpacing, CellSpacing>(
+        this as CellSpacing,
+        $identity,
+        $identity,
+      );
+  @override
+  String toString() {
+    return CellSpacingMapper.ensureInitialized().stringifyValue(
+      this as CellSpacing,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return CellSpacingMapper.ensureInitialized().equalsValue(
+      this as CellSpacing,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return CellSpacingMapper.ensureInitialized().hashValue(this as CellSpacing);
+  }
+}
+
+/// @nodoc
+extension CellSpacingValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, CellSpacing, $Out> {
+  CellSpacingCopyWith<$R, CellSpacing, $Out> get $asCellSpacing =>
+      $base.as((v, t, t2) => _CellSpacingCopyWithImpl<$R, $Out>(v, t, t2));
+}
+
+/// @nodoc
+abstract class CellSpacingCopyWith<$R, $In extends CellSpacing, $Out>
+    implements ClassCopyWith<$R, $In, $Out> {
+  $R call({double? x, double? y});
+  CellSpacingCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
+}
+
+/// @nodoc
+class _CellSpacingCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, CellSpacing, $Out>
+    implements CellSpacingCopyWith<$R, CellSpacing, $Out> {
+  _CellSpacingCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<CellSpacing> $mapper =
+      CellSpacingMapper.ensureInitialized();
+  @override
+  $R call({double? x, double? y}) =>
+      $apply(FieldCopyWithData({if (x != null) #x: x, if (y != null) #y: y}));
+  @override
+  CellSpacing $make(CopyWithData data) => CellSpacing(
+    x: data.get(#x, or: $value.x),
+    y: data.get(#y, or: $value.y),
+  );
+
+  @override
+  CellSpacingCopyWith<$R2, CellSpacing, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) => _CellSpacingCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
 
 /// @nodoc

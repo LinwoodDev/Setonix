@@ -64,6 +64,12 @@ final class WorldState with WorldStateMappable {
   GlobalVectorDefinition toGlobal(VectorDefinition position) =>
       GlobalVectorDefinition.fromLocal(tableName, position);
 
+  /// A private board sent to this player must never enter protectTable or save.
+  GameTable get visibleTable {
+    final hints = toolbar.boardHints;
+    return hints?.table == tableName ? hints?.view ?? table : table;
+  }
+
   bool isCellVisible(GlobalVectorDefinition cell, [Channel? id]) {
     bool isClaimed = false, isMyTeam = false;
     for (final entry in info.teams.entries) {
@@ -140,16 +146,6 @@ final class WorldState with WorldStateMappable {
     String name,
     GameTable Function(GameTable) mapper,
   ) => updateTable(name, mapper(getTableOrDefault(name)));
-
-  int calculateLocalSpan(
-    VectorDefinition start,
-    CellMergeDirection direction,
-  ) => table.calculateSpan(start, direction);
-
-  int calculateSpan(
-    GlobalVectorDefinition start,
-    CellMergeDirection direction,
-  ) => getTableOrDefault(start.table).calculateSpan(start.position, direction);
 
   VectorDefinition getLocalParentCell(VectorDefinition start) =>
       table.getParentCell(start);

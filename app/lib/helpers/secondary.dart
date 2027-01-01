@@ -52,7 +52,10 @@ mixin DetailsTapCallbacks
       game.detailsTaps._previous = null;
       return;
     }
-    if (game.detailsTaps._isDoubleTap(_tapTarget, event)) {
+    // Scripted boards use a second tap to release a selected card. The
+    // sandbox context menu must not consume that tap when it is disabled.
+    if (game.detailsTaps._isDoubleTap(_tapTarget, event) &&
+        (!game.hasMoveRules || game.bloc.state.world.toolbar.editable)) {
       onContextMenu(event.devicePosition);
     } else {
       onPrimaryTap();

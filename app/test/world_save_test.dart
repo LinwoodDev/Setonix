@@ -9,6 +9,7 @@ import 'package:setonix/bloc/world/bloc.dart';
 import 'package:setonix/services/file_system.dart';
 import 'package:setonix/services/network.dart';
 import 'package:setonix_api/setonix_api.dart';
+import 'package:setonix_plugin/setonix_plugin.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _WorldStorage extends Fake implements TypedKeyFileSystem<SetonixData> {
@@ -29,6 +30,27 @@ class _WorldStorage extends Fake implements TypedKeyFileSystem<SetonixData> {
 class _FileSystem extends Fake implements SetonixFileSystem {
   @override
   final _WorldStorage worldSystem = _WorldStorage();
+}
+
+class _ClosingPlugin extends SetonixPlugin {
+  _ClosingPlugin(super.server);
+
+  int collections = 0;
+
+  @override
+  Future<void> collectState() async {
+    collections++;
+  }
+
+  @override
+  Future<void> close() async {
+    // Chess restores the board bounds before its last script call finishes.
+    await server.sendEvent(
+      TableBoundsChanged('', maxCell: const VectorDefinition(5, 6)),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    server.setScriptState('game', '{"round":3}');
+  }
 }
 
 void main() {
@@ -59,6 +81,21 @@ void main() {
       network.dispose();
       await settings.close();
     });
+  });
+
+  test('a slow closing hook cannot start another script collection', () async {
+    storage.finishFirstWrite.complete();
+    final plugin = await bloc.pluginSystem.registerPlugin(
+      'game',
+      _ClosingPlugin.new,
+    ) as _ClosingPlugin;
+
+    await Future.wait([bloc.close(), bloc.close()]);
+
+    expect(plugin.collections, 1);
+    final saved = storage.writes.last;
+    expect(saved.getTable()!.maxCell, const VectorDefinition(5, 6));
+    expect(saved.getScriptStates()['game'], '{"round":3}');
   });
 
   test('an overlapping save waits for the newest script state', () async {

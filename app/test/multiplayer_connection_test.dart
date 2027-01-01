@@ -51,7 +51,9 @@ void main() {
       isA<TimeoutException>(),
     );
     final disconnected = cubit.state;
-    pending.complete(const GameProperty(protocolVersions: [1]));
+    pending.complete(
+      const GameProperty(protocolVersions: kSetonixServerProtocolVersions),
+    );
     await Future<void>.delayed(Duration.zero);
     expect(cubit.state, same(disconnected));
   });
@@ -68,7 +70,9 @@ void main() {
     final connecting = cubit.connectSocket(address);
     await started.future;
     await cubit.close();
-    pending.complete(const GameProperty(protocolVersions: [1]));
+    pending.complete(
+      const GameProperty(protocolVersions: kSetonixServerProtocolVersions),
+    );
     await connecting;
     expect(cubit.isClosed, isTrue);
   });
@@ -85,11 +89,14 @@ void main() {
         sockets.add(socket);
         socket.add(WorldInitialized(info: const GameInfo()).toJson());
       });
-      var discoveries = 0;
+      final uri = Uri.parse('ws://127.0.0.1:${server.port}/game?world=main');
+      final discoveries = <Uri>[];
       final cubit = MultiplayerCubit(
-        _Network((_) async {
-          discoveries++;
-          return const GameProperty(protocolVersions: [1]);
+        _Network((target) async {
+          discoveries.add(target);
+          return const GameProperty(
+            protocolVersions: kSetonixServerProtocolVersions,
+          );
         }),
       );
       addTearDown(() async {
@@ -100,7 +107,6 @@ void main() {
         await server.close(force: true);
         await subscription.cancel();
       });
-      final uri = Uri.parse('ws://127.0.0.1:${server.port}/game?world=main');
       final initialized = cubit.events.firstWhere((e) => e is WorldInitialized);
       await cubit.connectSocket(uri);
       expect(cubit.state, isA<MultiplayerConnectedState>());
@@ -121,12 +127,16 @@ void main() {
         (cubit.state as MultiplayerConnectedState).networker,
         isNot(same(first)),
       );
-      expect(discoveries, 2);
+      expect(discoveries, [uri, uri]);
+      expect(
+        (cubit.state as MultiplayerConnectedState).serverIdentity,
+        trustedAuthenticationOrigin(uri),
+      );
       expect(sockets, hasLength(2));
       for (final request in requests) {
         expect(request.path, '/game');
         expect(request.queryParameters['world'], 'main');
-        expect(readSetonixProtocolVersion(request), 1);
+        expect(readSetonixProtocolVersion(request), kSetonixProtocolVersion);
       }
     },
   );

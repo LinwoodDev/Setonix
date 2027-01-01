@@ -99,24 +99,17 @@ Uri getConnectUri(String url, [String? type]) => getLaunchUri(
   queryParameters: {'url': url, 'type': ?type},
 );
 
-Uri parseConnectUri(Uri uri) {
-  if (uri.host != kLaunchHost) {
-    return uri;
-  }
-  final param = uri.queryParameters['address'] ?? uri.queryParameters['url'];
-  if (param == null) {
-    return uri;
-  }
-  return Uri.parse(param);
-}
-
 Uri gameServerAddress(String address, bool secure, {bool webSockets = true}) {
-  final raw = address.trim();
-  // An IPv4 address with a port is not a valid URI without an authority.
-  final uri = parseConnectUri(Uri.tryParse(raw) ?? Uri.parse('//$raw'));
-  return isSwampAddress(uri)
-      ? uri
-      : buildServerAddress(uri, secure, webSockets: webSockets);
+  var raw = address.trim();
+  var uri = Uri.tryParse(raw);
+  if (uri != null && uri.host == kLaunchHost) {
+    final params = uri.queryParameters;
+    raw = params['address'] ?? params['url'] ?? raw;
+    uri = Uri.tryParse(raw);
+  }
+  if (uri != null && isSwampAddress(uri)) return uri;
+  // Preserve explicit HTTP(S) ports that Uri would normalize away.
+  return parseServerAddress(raw, secure, webSockets: webSockets);
 }
 
 Future<bool> openReleaseNotes() {

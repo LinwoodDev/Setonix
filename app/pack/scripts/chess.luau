@@ -648,7 +648,7 @@ Setonix.events.on("objects_moved", action(function(event)
   return move(event.source, square(event.from.x, event.from.y), square(event.to.x, event.to.y)) or false
 end))
 Setonix.events.block({
-  "objects_spawned", "objects_removed", "cell_hide_changed", "object_index_changed",
+  "objects_spawned", "objects_removed", "cell_hide_changed", "cell_rotated", "object_index_changed",
   "shuffle_cell_request", "cell_roll_request", "boards_spawn_request", "board_remove_request", "board_move_request",
   "merge_strategy_changed", "table_bounds_changed", "table_removed", "table_renamed", "background_changed",
 })

@@ -102,6 +102,22 @@ void main() {
         expect(applied.table.toMap(), world.state.table.toMap());
         expect(applied.table.getCell(target).objects, hasLength(1));
       }
+      // Both players apply the same relative turn. A new connection sees
+      // the resulting absolute orientation in the table snapshot.
+      final turn = CellRotated(
+        GlobalVectorDefinition.fromLocal('', target),
+        quarterTurns: -1,
+      );
+      final broadcasts = [
+        for (final stream in [one, two])
+          stream.firstWhere((event) => event is CellRotated),
+      ];
+      final rotated = world.stream.firstWhere(
+        (state) => state.table.getCell(target).quarterTurns == 3,
+      );
+      sockets.first.add(turn.toJson().codeUnits);
+      expect(await Future.wait(broadcasts), [turn, turn]);
+      await rotated;
       final assigned = world.stream.firstWhere(
         (state) => state.getGameRoles(initialTwo.id!).contains('dealer'),
       );
@@ -113,6 +129,7 @@ void main() {
       await left;
       final rejoined = await initial(await connect());
       expect(rejoined.table!.toMap(), world.state.table.toMap());
+      expect(rejoined.table!.getCell(target).quarterTurns, 3);
       expect(world.state.getGameRoles(initialTwo.id!), isEmpty);
       expect(rejoined.gameRoleMembers?['dealer'] ?? <int>{}, isEmpty);
       expect(server.userManager.getUser(rejoined.id!), isNotNull);

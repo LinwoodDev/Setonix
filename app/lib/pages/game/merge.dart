@@ -3,11 +3,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_leap/material_leap.dart';
 import 'package:setonix/bloc/world/bloc.dart';
 import 'package:setonix/src/generated/i18n/app_localizations.dart';
+import 'package:setonix/widgets/stack_direction.dart';
 import 'package:setonix_api/setonix_api.dart';
 
 class MergeDialog extends StatefulWidget {
   final GlobalVectorDefinition cell;
-  final CellMergeStrategy? initialStrategy;
+  final LayoutCellMergeStrategy? initialStrategy;
   final int initialSpan;
 
   const MergeDialog({
@@ -22,13 +23,21 @@ class MergeDialog extends StatefulWidget {
 }
 
 class _MergeDialogState extends State<MergeDialog> {
-  late CellMergeStrategy? _strategy = widget.initialStrategy;
+  late LayoutCellMergeStrategy? _strategy = widget.initialStrategy;
   late int _span = widget.initialSpan;
 
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
     final bloc = context.read<WorldBloc>();
+    final change = CellMergeStrategyChanged(
+      widget.cell,
+      _strategy,
+      span: _span,
+    );
+    final fits = context.select<WorldBloc, bool>(
+      (bloc) => change.isValidFor(bloc.state.world),
+    );
 
     return ResponsiveAlertDialog(
       title: Text(loc.mergeStrategy),
@@ -61,10 +70,11 @@ class _MergeDialogState extends State<MergeDialog> {
               DropdownMenuEntry(value: 'distribute', label: loc.distribute),
             ],
           ),
-          if (_strategy != null && _strategy is! MergedCellStrategy) ...[
+          if (_strategy != null) ...[
             const SizedBox(height: 16),
             ExactSlider(
-              label: loc.span,
+              header: Text(loc.span),
+              contentPadding: EdgeInsets.zero,
               value: _span.toDouble(),
               min: 1,
               max: 10,
@@ -77,66 +87,62 @@ class _MergeDialogState extends State<MergeDialog> {
               },
             ),
           ],
-          if (_strategy is StackedCellMergeStrategy) ...[
+          if (_strategy case final StackedCellMergeStrategy stack) ...[
+            const SizedBox(height: 16),
+            StackDirectionPicker(
+              value: stack.startEdge,
+              onChanged: (edge) => setState(() {
+                _strategy = stack.copyWith(startEdge: edge);
+              }),
+            ),
             const SizedBox(height: 16),
             ExactSlider(
-              label: '${loc.visiblePercentage} (%)',
-              value: (_strategy as StackedCellMergeStrategy).visiblePercentage
-                  .toDouble(),
+              header: Text(loc.visiblePercentage),
+              contentPadding: EdgeInsets.zero,
+              label: '%',
+              value: stack.visiblePercentage.toDouble(),
               min: 0,
               max: 100,
+              fractionDigits: 0,
+              sliderStep: 1,
               onChanged: (value) {
                 setState(() {
-                  _strategy = (_strategy as StackedCellMergeStrategy).copyWith(
-                    visiblePercentage: value.toInt(),
-                  );
+                  _strategy = stack.copyWith(visiblePercentage: value.toInt());
                 });
               },
             ),
           ],
-          if (_strategy is DistributeCellMergeStrategy) ...[
+          if (_strategy case final DistributeCellMergeStrategy distribute) ...[
             const SizedBox(height: 16),
             ExactSlider(
-              label: loc.maxCards,
-              value: (_strategy as DistributeCellMergeStrategy).maxCards
-                  .toDouble(),
+              header: Text(loc.maxCards),
+              contentPadding: EdgeInsets.zero,
+              value: distribute.maxCards.toDouble(),
               min: 1,
               max: 20,
               divide: true,
               fractionDigits: 0,
               onChanged: (value) {
                 setState(() {
-                  _strategy = (_strategy as DistributeCellMergeStrategy)
-                      .copyWith(maxCards: value.toInt());
+                  _strategy = distribute.copyWith(maxCards: value.toInt());
                 });
               },
             ),
             SwitchListTile(
               title: Text(loc.fillVariableSpace),
-              value:
-                  (_strategy as DistributeCellMergeStrategy).fillVariableSpace,
+              value: distribute.fillVariableSpace,
               onChanged: (value) {
                 setState(() {
-                  _strategy = (_strategy as DistributeCellMergeStrategy)
-                      .copyWith(fillVariableSpace: value);
+                  _strategy = distribute.copyWith(fillVariableSpace: value);
                 });
               },
             ),
-          ],
-          if (_strategy != null && _strategy is! MergedCellStrategy) ...[
             SwitchListTile(
               title: Text(loc.reverse),
-              value: _strategy is LayoutCellMergeStrategy
-                  ? (_strategy as LayoutCellMergeStrategy).reverse
-                  : false,
+              value: distribute.reverse,
               onChanged: (value) {
                 setState(() {
-                  final s = _strategy;
-                  if (s is StackedCellMergeStrategy) {
-                    _strategy = s.copyWith(reverse: value);
-                  } else if (s is DistributeCellMergeStrategy) {
-                    _strategy = s.copyWith(reverse: value);
-                  }
+                  _strategy = distribute.copyWith(reverse: value);
                 });
               },
             ),
@@ -152,14 +158,22 @@ class _MergeDialogState extends State<MergeDialog> {
                   label: Text(loc.vertical),
                 ),
               ],
-              selected: {_strategy?.direction ?? CellMergeDirection.vertical},
+              selected: {distribute.direction},
               onSelectionChanged: (value) {
                 setState(() {
-                  _strategy = _strategy?.copyWith(direction: value.first);
+                  _strategy = distribute.copyWith(direction: value.first);
                 });
               },
             ),
           ],
+          if (!fits)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                loc.mergeDoesNotFit,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
         ],
       ),
       actions: [
@@ -168,12 +182,12 @@ class _MergeDialogState extends State<MergeDialog> {
           child: Text(loc.cancel),
         ),
         ElevatedButton(
-          onPressed: () {
-            bloc.process(
-              CellMergeStrategyChanged(widget.cell, _strategy, span: _span),
-            );
-            Navigator.of(context).pop();
-          },
+          onPressed: fits
+              ? () {
+                  bloc.process(change);
+                  Navigator.of(context).pop();
+                }
+              : null,
           child: Text(loc.save),
         ),
       ],

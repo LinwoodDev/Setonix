@@ -52,6 +52,10 @@ class _AuthGameViewState extends State<AuthGameView> {
         if (authRequest == null) {
           return const SizedBox.shrink();
         }
+        final multiplayer = state.multiplayer.state;
+        final identity = multiplayer is MultiplayerConnectedState
+            ? multiplayer.serverIdentity
+            : null;
         return Stack(
           alignment: Alignment.center,
           children: [
@@ -91,6 +95,11 @@ class _AuthGameViewState extends State<AuthGameView> {
                         Text(
                           AppLocalizations.of(context).authenticateDescription,
                         ),
+                        if (identity != null && identity.startsWith('wss://'))
+                          Text(
+                            identity,
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
                         Text(
                           AppLocalizations.of(context).authenticateRequired,
                           style: Theme.of(context).textTheme.bodyMedium

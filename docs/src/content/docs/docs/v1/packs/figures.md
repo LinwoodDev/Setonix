@@ -49,3 +49,30 @@ Use **Toggle hide** to show the back. A hidden card and a team-private cell serv
 The core pack's `cards.json` supplies playing-card faces and a common back. `d6.json` uses `rollable: true` and six variations named `1` through `6`. You can follow the same pattern for custom dice, character tokens, counters, or alternate card decks.
 
 Give the figure and each variation a localized name in [translations](/docs/v1/packs/translations/), then include them in a [deck](/docs/v1/packs/decks/) to create a convenient starting arrangement.
+
+## Artwork for overlapping cards
+
+Cards overlap according to the game's [board hints](/docs/v1/scripting/luau/). If the rank and suit already fit on the exposed edge, keep your normal artwork. A figure can optionally define `stackArt` to move details into view when another card covers part of its face.
+
+This example copies a symbol from the bottom right to the upper left on a 48 × 64 card. Add the property alongside `back` and `variations` in the figure JSON.
+
+```json
+{
+  "stackArt": {
+    "texture": "figures/deck.png",
+    "size": [48, 64],
+    "top": [
+      { "source": [32, 48], "sourceSize": [12, 12], "offset": [4, 4], "size": [10, 10] }
+    ]
+  }
+}
+```
+
+- Define any of `top`, `right`, `bottom` and `left`. Each list describes the corresponding edge of the unrotated artwork. After a half turn, a card whose upper edge is visible on the table uses `bottom`. After one clockwise quarter turn it uses `left`.
+- In a merged cell, the entire stack turns together. **Reverse** exposes the opposite edge. For example, a horizontal stack extending to the right uses `right`, and reversing it uses `left`.
+- Each patch copies a rectangle from `source` with dimensions `sourceSize` to `offset` with dimensions `size`. All coordinates use pixels relative to the individual face. Patches draw in order over the original artwork.
+- The variation's texture path and region size must both match. An out-of-bounds rectangle disables the patches for that edge. Hidden cards, fully visible cards and figures without `stackArt` keep their normal artwork.
+
+If you replace a sprite sheet while keeping its name and dimensions, update or remove `stackArt` when the rank and suit positions change.
+
+A stacked table can also specify a background from its pack. Omit the table background to use green felt.

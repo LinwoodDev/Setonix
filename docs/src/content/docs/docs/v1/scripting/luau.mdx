@@ -103,6 +103,7 @@ Supported aliases include:
 - `toolbar_action`, `action`
 - `objects_moved`, `objects_spawned`, `objects_removed`
 - `cell_hide_changed`, `cell_hidden`
+- `cell_rotated`
 - many direct snake_case aliases for client, hybrid, and server event names from the Setonix event model
 
 ### Event wrapper
@@ -216,6 +217,21 @@ board:cell(0, 1):layout({
 board:cell(0, 1):setObjects({}) -- replace the entire hand, including clearing it
 ```
 
+For `DistributeCellMergeStrategy`, set `reverse = true` to reverse the order. Set `fillVariableSpace = false` to center cards with spacing of at most one cell. Longer hands compress to fit the span.
+
+Use `StackedCellMergeStrategy` to collect the cards in a single cell and display them as a pile. In a free column, the following example starts at `(1, 2)` and extends upward through `(1, 1)` to `(1, 0)`. All three positions then select the pile at `(1, 2)`.
+
+```lua
+local cell = Setonix.cell(1, 2)
+cell:layout({
+  type = "StackedCellMergeStrategy",
+  startEdge = "bottom",
+  visiblePercentage = 40,
+}, 3)
+```
+
+`startEdge` selects the edge where the stack begins. The default `"top"` builds downward, `"bottom"` upward, `"left"` rightward and `"right"` leftward. The default `visiblePercentage` is 10.
+
 Bounds include both corners and accept reversed corners. Both corners must be supplied together; use `clearBounds()` to return to the sandbox. The client limits grid rendering and camera movement to the configured table. Restrictions are saved with the world. Restore previous bounds and layouts in `world_closing` if they belong only to your mode.
 
 Outbound board updates are queued in order. Keep authoritative game progress in Lua state rather than reading a cell immediately after sending its update. This also makes it possible to restore the same round from persistent storage.
@@ -264,6 +280,7 @@ Cell methods:
 - `cell:raw()`
 - `cell:objects()`
 - `cell:tiles()`
+- `cell:quarterTurns()` — returns the current clockwise orientation from 0 to 3
 - `cell:isEmpty()`
 - `cell:topObject()`
 - `cell:object(index)`
@@ -273,6 +290,7 @@ Cell methods:
 - `cell:spawn(objects, target)`
 - `cell:setObjects(objects, target)` — replaces the cell's complete object list
 - `cell:layout(strategy, span, target)` — sets a merge layout; use `nil` to remove it
+- `cell:rotate(quarterTurns, target)` — rotates the whole cell by a signed integer number of quarter turns
 - `cell:spawnObject(asset, options, target)`
 - `cell:remove(objects, target)`
 - `cell:clear(target)`
@@ -282,6 +300,10 @@ Cell methods:
 - `cell:moveTopTo(targetCell, count, target)`
 - `cell:shuffle(force)`
 - `cell:roll(object, force)`
+
+### Cell rotation
+
+`cell:rotate()` turns the cell 90° clockwise. Use `cell:rotate(-1)` for 90° counterclockwise or `cell:rotate(2)` for 180°. Orientation belongs to the cell and stays in place when objects move. A `cell_rotated` listener receives the requested change in `event.quarterTurns` and the cell in `event.cell`. To keep a game board fixed, block player rotation requests with `Setonix.events.block({"cell_rotated"})`.
 
 ## Collections And Scoring
 
@@ -327,6 +349,7 @@ Available helpers:
 - `Setonix.server.events.tableBoundsChanged(tableName, minimum, maximum)`
 - `Setonix.server.events.objectsChanged(cell, objects)`
 - `Setonix.server.events.mergeStrategyChanged(cell, strategy, span)`
+- `Setonix.server.events.cellRotated(cell, quarterTurns)` — defaults to one clockwise quarter turn
 - `Setonix.server.events.*` builders for hybrid and server events such as `objectsMoved`, `objectsRemoved`, `cellHideChanged`, `message`, `toolbarUpdated`, `dialogsClosed`, and more
 
 The flat aliases `Setonix.send`, `Setonix.process`, `Setonix.message`, `Setonix.broadcast`, `Setonix.setToolbar`, and `Setonix.toolbarAction` remain available too.
@@ -363,6 +386,40 @@ Setonix.player(id):setToolbar({
 ```
 
 Omit `moves` for free movement or send `moves = {}` to lock every piece. The object index starts at zero. Use the parent cell for a merged area. Entries in `markers` stay visible independently of selection.
+
+Set `boardHints.stacks` to a `StackedCellMergeStrategy` to overlap cards while keeping each card in its own cell. In Klondike this lets players pick up a run by tapping a card in the middle of a pile. The following example stacks rows 1 through 19 from right to left.
+
+```lua
+local piles = {
+  type = "StackedCellMergeStrategy",
+  firstRow = 1, lastRow = 19,
+  startEdge = "right",
+  visiblePercentage = 46,
+}
+```
+
+Omitted row limits use the table bounds. The defaults are `startEdge = "top"` and `visiblePercentage = 10`. The included solitaire games set `visiblePercentage = 46` so ranks stay visible. In a `Cards.play` game, pass the example as `stacks = piles`. The game sends it directly as `boardHints.stacks`.
+
+By default, piles close gaps and cards move in runs. Add `spacing = {x = 0.5, y = 0.46}` inside `stacks` to preserve gaps and move individual cards. The `x` value sets the distance across piles and `y` sets the distance along a pile, both in card units.
+
+For private hands, supply a complete `GameTable` in `boardHints.view`. Build the view from information the recipient may see and **send the toolbar only to that player**. Broadcasting it exposes the entire view. Keep hidden card identities out of the shared table, which is used for snapshots, saves and move validation.
+
+```lua
+local function showHand(playerId, visibleCells)
+  Setonix.player(playerId):setToolbar({
+    editable = false,
+    boardHints = {
+      table = "",
+      moves = {},
+      view = {
+        cells = visibleCells, -- Map cell:key() to a cell such as {objects = {card}}.
+        minCell = {0, 0},
+        maxCell = {6, 3},
+      },
+    },
+  })
+end
+```
 
 In the game mode editor, open **Markers** to customize `selection`, `move`, `capture` and `check`, or add names such as `portal`. Combine dots, rings, corners, borders, fills and pack textures in layers above or below the pieces. Styles stay in the pack.
 
@@ -464,5 +521,3 @@ Setonix.notes.remove("Scoreboard")
 ```
 
 Both methods accept an optional target channel. The standard event builders are also available as `Setonix.server.events.noteChanged(name, content)` and `noteRemoved(name)`. When a script manages a note, it can cancel `note_changed` and `note_removed` requests for that name. Keep secret information out of shared notes.
-
-For card layouts, `fillVariableSpace = false` keeps cards centered with spacing of at most one cell. Longer hands compress to fit their merged span; `reverse` reverses either layout.

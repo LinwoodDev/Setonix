@@ -204,7 +204,7 @@ final class SetonixServer {
 
   Future<void> broadcastServerState(WorldBloc world) async {
     if (_closing) return;
-    final viewers = world.players
+    final viewers = world.connectedChannels
         .where((channel) => userManager.getUser(channel) != null)
         .toList(growable: false);
     final needsBannedUsers = viewers.any(
@@ -448,7 +448,7 @@ final class SetonixServer {
 
     final transformer = _pipe = NetworkerPipeTransformer<String, WorldEvent>(
       WorldEventMapper.fromJson,
-      (e) => e.toJson(),
+      encodeNetworkEvent,
     );
     transformer.read.asyncMap(_onClientEvent).listen(null);
     server
@@ -521,13 +521,20 @@ final class SetonixServer {
     String? worldName,
   }) async {
     final world = getWorld(worldName ?? defaultWorldName);
-    final pipeTargets = [];
+    final pipeTargets = <Channel>[];
     if (target == kAnyChannel) {
-      pipeTargets.addAll(world?.players ?? [kAnyChannel]);
+      pipeTargets.addAll(world?.connectedChannels ?? [kAnyChannel]);
     } else {
       pipeTargets.add(target);
     }
     for (final channel in pipeTargets) {
+      // A turn handoff can finish after a client or the server starts closing.
+      if (_closing) break;
+      if (channel > 0 &&
+          _server?.getConnectionInfo(channel)?.socket.readyState !=
+              WebSocket.open) {
+        continue;
+      }
       await _pipe?.sendMessage(event, channel);
     }
     if (target == kAnyChannel || target == kAuthorityChannel) {

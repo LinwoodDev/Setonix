@@ -10,6 +10,7 @@ import 'package:setonix_api/setonix_api.dart';
 
 class GameBoardBackground extends PositionComponent
     with FlameBlocListenable<WorldBloc, ClientWorldState> {
+  static const felt = Color(0xFF103E38);
   Sprite? _sprite;
   bool _isDirty = true;
   late final BoardGrid grid;
@@ -44,6 +45,36 @@ class GameBoardBackground extends PositionComponent
 
   @override
   void render(Canvas canvas) {
+    final layout = grid.layout;
+    if (layout != null && grid.game.usesFelt) {
+      // The rectangular grid would suggest drop targets between exposed cards.
+      final rect = layout.bounds.shift(-position.toOffset());
+      canvas.drawRect(
+        grid.game.camera.visibleWorldRect.shift(-position.toOffset()),
+        Paint()
+          ..shader = const RadialGradient(
+            colors: [Color(0xFF19564A), felt],
+            radius: 0.5,
+          ).createShader(rect),
+      );
+      final divider = layout.headerDivider;
+      if (divider != null) {
+        final x = divider - position.x;
+        final y = divider - position.y;
+        canvas.drawLine(
+          layout.horizontal
+              ? Offset(x, rect.top + 16)
+              : Offset(rect.left + 16, y),
+          layout.horizontal
+              ? Offset(x, rect.bottom - 16)
+              : Offset(rect.right - 16, y),
+          Paint()
+            ..color = const Color(0x50CAE5CD)
+            ..strokeWidth = 1.5,
+        );
+      }
+      return;
+    }
     final sprite = _sprite;
     if (sprite == null) {
       final colors = bloc.state.colorScheme;
@@ -58,12 +89,26 @@ class GameBoardBackground extends PositionComponent
         canvas.drawLine(Offset(0, y), Offset(size.x, y), gridPaint);
       }
     } else {
+      final scale = sprite.image.width / grid.cellSize.x;
+      var rect = size.toRect();
+      if (layout != null) {
+        // Fill the margins of fitted tables without sliding the pattern on pan.
+        final view = grid.game.camera.visibleWorldRect;
+        final width = grid.cellSize.x;
+        final height = sprite.image.height / scale;
+        rect = Rect.fromLTRB(
+          (view.left / width).floor() * width,
+          (view.top / height).floor() * height,
+          (view.right / width).ceil() * width,
+          (view.bottom / height).ceil() * height,
+        ).shift(-position.toOffset());
+      }
       paintImage(
         canvas: canvas,
-        rect: size.toRect(),
+        rect: rect,
         image: sprite.image,
         repeat: ImageRepeat.repeat,
-        scale: sprite.image.width / grid.cellSize.x,
+        scale: scale,
         alignment: Alignment.topLeft,
         filterQuality: FilterQuality.none,
       );

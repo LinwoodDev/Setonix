@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
 import 'package:flame/collisions.dart';
 import 'package:flame/components.dart';
 import 'package:flame/effects.dart';
 import 'package:flame/events.dart';
+import 'package:flame/extensions.dart' show OffsetExtension;
 import 'package:flame/text.dart';
 import 'package:flame_bloc/flame_bloc.dart';
 import 'package:flutter/gestures.dart' show PointerDownEvent, computeHitSlop;
@@ -21,6 +23,7 @@ import 'package:setonix/board/card_layout.dart';
 import 'package:setonix/board/game.dart';
 import 'package:setonix/board/grid.dart';
 import 'package:setonix/board/hand/item.dart';
+import 'package:setonix/board/stack_layout.dart';
 import 'package:setonix/helpers/secondary.dart';
 import 'package:setonix/helpers/vector.dart';
 import 'package:setonix/helpers/visualizer.dart';
@@ -44,7 +47,21 @@ class GameCell extends PositionComponent
   bool _needsRefresh = true;
   bool _hasMarkers = false;
 
-  GameCell({super.size, super.position});
+  final VectorDefinition definition;
+  Rect? exposedStrip;
+
+  GameCell({required this.definition, super.size, super.position});
+
+  @override
+  bool containsLocalPoint(Vector2 point) =>
+      (exposedStrip?.contains(point.toOffset()) ?? true) &&
+      super.containsLocalPoint(point);
+
+  bool get isCovered {
+    final strip = exposedStrip;
+    return strip != null &&
+        (strip.width < width - 0.001 || strip.height < height - 0.001);
+  }
 
   void _updateEffects(List<Effect> effects) {
     _effects = effects;
@@ -177,18 +194,19 @@ class GameCell extends PositionComponent
         !state.isCellVisible(from)) {
       return null;
     }
-    final piece = children.whereType<_GameCellObjectComponent>().singleOrNull;
+    final piece = children.whereType<_GameCellObjectComponent>().lastOrNull;
     if (piece == null || piece.isRemoving) return null;
     return PieceDrag._(this, piece, from, object, event);
   }
 
-  bool moveFrom(VectorDefinition from, int index) {
+  bool moveFrom(VectorDefinition from, int index, {Vector2? drop}) {
     final state = bloc.state;
     final to = toDefinition();
     if (game.moveTarget(from, index, to) == null) return false;
     final cell = state.table.cells[from];
     if (cell == null || index < 0 || index >= cell.objects.length) return false;
-    if (cell.objects.length == 1 &&
+    if (grid.layout == null &&
+        cell.objects.length == 1 &&
         cell.merge == null &&
         state.table.cells[to]?.merge == null &&
         !cell.objects.first.hidden) {
@@ -202,6 +220,7 @@ class GameCell extends PositionComponent
         game.preview = MovePreview._(source, this, piece!, game.hints);
       }
     }
+    grid.rememberMove(from, to, drop);
     bloc.process(ObjectsMoved(state.tableName, [index], from, to));
     if (state.selectedCell != null) {
       if (state.switchCellOnMove) {
@@ -246,16 +265,21 @@ class GameCell extends PositionComponent
   }
 
   @override
-  void onDragOverEnd(HandItem handItem) {
-    if (!isSelected) {
-      _fadeOut();
-    }
-  }
+  void onHoverCancel() => onHoverExit();
+
+  @override
+  void onDragOverEnd(HandItem handItem) => onHoverExit();
 
   @override
   void onPrimaryTap() {
     final from = bloc.state.selectedCell;
     if (from != null && moveFrom(from, 0)) return;
+    // A scripted table can keep the selection in its own markers instead
+    // of opening the sandbox hand. The script still decides what a tap does.
+    if (game.hints?.stacks != null) {
+      final origin = game.scriptedSourceFor(definition);
+      if (origin != null) grid.rememberMove(origin, definition, null);
+    }
     if (isSelected) {
       bloc.process(HandChanged.hide());
     } else {
@@ -263,9 +287,7 @@ class GameCell extends PositionComponent
     }
   }
 
-  late final _definition = (position.clone()..divide(grid.cellSize))
-      .toDefinition();
-  VectorDefinition toDefinition() => _definition;
+  VectorDefinition toDefinition() => definition;
 
   GlobalVectorDefinition toGlobalDefinition(ClientWorldState state) =>
       GlobalVectorDefinition.fromLocal(state.tableName, toDefinition());
@@ -273,7 +295,9 @@ class GameCell extends PositionComponent
   @override
   void onInitialState(ClientWorldState state) {
     _needsRefresh = true;
-    if (state.selectedCell != toDefinition()) _selectionComponent.opacity = 0;
+    if (game.hints != null || !state.isCellSelected(definition)) {
+      _selectionComponent.opacity = 0;
+    }
     _buildWaypointComponent(state);
   }
 
@@ -294,7 +318,23 @@ class GameCell extends PositionComponent
   List<GameObject>? _currentObjects;
   CellMergeStrategy? _currentStrategy;
   BoardTile? _currentTile;
+  int _currentTurns = 0;
+  double _contentScale = 1;
   bool _currentVisible = true;
+
+  double get _contentAngle => _currentTurns * math.pi / 2;
+
+  // Only sprites rotate. Hit testing, markers and the selection frame share
+  // the original axis-aligned cell even for a long merged hand.
+  void _orient(SpriteComponent sprite) {
+    if (_currentTurns == 0) return;
+    final center = size / 2;
+    final offset = sprite.position - center;
+    offset.rotate(_contentAngle);
+    sprite.position = center + offset * _contentScale;
+    sprite.size *= _contentScale;
+    sprite.angle = _contentAngle;
+  }
 
   @override
   void onNewState(ClientWorldState state) {
@@ -342,6 +382,7 @@ class GameCell extends PositionComponent
     final cellDefinition = toDefinition();
     final cell = state.table.cells[cellDefinition];
     final objects = cell?.objects ?? const [];
+    final turns = cell?.quarterTurns ?? 0;
     final strategy = cell?.merge;
     final visible = state.isCellVisible(toGlobalDefinition(state));
     final tile = cell?.tiles.lastOrNull;
@@ -362,17 +403,16 @@ class GameCell extends PositionComponent
     }
 
     int? newSpan;
+    var origin = cellDefinition;
     if (strategy is LayoutCellMergeStrategy) {
-      final direction = strategy is StackedCellMergeStrategy
-          ? strategy.direction
-          : (strategy as DistributeCellMergeStrategy).direction;
-      final span = state.calculateLocalSpan(cellDefinition, direction);
-      newSpan = span;
+      final bounds = state.table.mergeBounds(cellDefinition);
+      origin = bounds.origin;
+      newSpan = bounds.span;
       final s = grid.cellSize.clone();
-      if (direction == CellMergeDirection.horizontal) {
-        s.x *= span;
+      if (strategy.horizontal) {
+        s.x *= newSpan;
       } else {
-        s.y *= span;
+        s.y *= newSpan;
       }
       if (size != s) {
         size = s;
@@ -387,197 +427,186 @@ class GameCell extends PositionComponent
       }
     }
 
+    if (exposedStrip == null) {
+      position.setValues(
+        origin.x * grid.cellSize.x,
+        origin.y * grid.cellSize.y,
+      );
+    }
+
     if (const ListEquality().equals(objects, _currentObjects) &&
+        turns == _currentTurns &&
         strategy == _currentStrategy &&
         newSpan == _currentSpan &&
         visible == _currentVisible &&
         tile == _currentTile) {
       return;
     }
+    final flipBack =
+        grid.animateCards &&
+            visible &&
+            _currentObjects?.firstOrNull?.hidden == true &&
+            objects.firstOrNull?.hidden == false
+        ? children.whereType<_GameCellObjectComponent>().lastOrNull?.sprite
+        : null;
     _currentObjects = objects;
     _currentStrategy = strategy;
     _currentSpan = newSpan;
     _currentVisible = visible;
     _currentTile = tile;
+    _currentTurns = turns;
+    // Fan the waste across the stock row, or down the stock column when
+    // stacks run horizontally. Fit the rotated fan around the same pivot.
+    final layout = exposedStrip == null ? null : grid.layout;
+    final fanVertical = layout?.horizontal ?? false;
+    final overhang = layout == null || objects.isEmpty
+        ? 0.0
+        : (objects.length - 1) * StackLayout.fanStep;
+    final fanWidth = width + (fanVertical ? 0 : 2 * overhang * grid.cellSize.x);
+    final fanHeight =
+        height + (fanVertical ? 2 * overhang * grid.cellSize.y : 0);
+    _contentScale = switch (turns) {
+      0 => 1,
+      2 => math.min(width / fanWidth, height / fanHeight),
+      _ => math.min(width / fanHeight, height / fanWidth),
+    };
     final paint = Paint()..isAntiAlias = false;
 
     removeWhere((e) => e is _GameCellTileComponent);
 
-    if (newSpan != null && newSpan > 1 && strategy is LayoutCellMergeStrategy) {
-      final direction = strategy.direction;
-      var current = cellDefinition;
-      for (var i = 0; i < newSpan; i++) {
-        if (i > 0) {
-          current = direction == CellMergeDirection.horizontal
-              ? VectorDefinition(current.x + 1, current.y)
-              : VectorDefinition(current.x, current.y + 1);
-        }
-
-        final targetCell = state.table.cells[current];
-        final targetTile = targetCell?.tiles.lastOrNull;
-
-        if (targetTile != null) {
-          final component = _GameCellTileComponent(paint: paint, priority: -1);
-          component.sprite =
-              await state.assetManager.loadBoardSprite(
-                targetTile.asset,
-                targetTile.tile,
-              ) ??
-              game.blankSprite;
-          component.size = grid.cellSize;
-
-          double tx = 0;
-          double ty = 0;
-          if (direction == CellMergeDirection.horizontal) {
-            tx = i * grid.cellSize.x;
-          } else {
-            ty = i * grid.cellSize.y;
-          }
-          component.position = Vector2(tx, ty);
-          add(component);
-        }
-      }
-    } else if (tile != null) {
+    for (var i = 0; i < (newSpan ?? 1); i++) {
+      final current = strategy is LayoutCellMergeStrategy
+          ? strategy.cellAt(cellDefinition, i)
+          : cellDefinition;
+      final targetTile = state.table.cells[current]?.tiles.lastOrNull;
+      if (targetTile == null) continue;
       final component = _GameCellTileComponent(paint: paint, priority: -1);
       component.sprite =
-          await state.assetManager.loadBoardSprite(tile.asset, tile.tile) ??
+          await state.assetManager.loadBoardSprite(
+            targetTile.asset,
+            targetTile.tile,
+          ) ??
           game.blankSprite;
       component.size = grid.cellSize;
-      component.position = Vector2.zero();
+      final offset = (current - origin).toVector()..multiply(grid.cellSize);
+      component.position = offset + grid.cellSize / 2;
+      _orient(component);
       add(component);
-    } else {
-      // Clear if no tile
     }
     removeWhere((e) => e is _GameCellObjectComponent);
     if (objects.isEmpty) return;
 
-    var displayObjects = switch (strategy) {
+    final displayObjects = switch (strategy) {
       DistributeCellMergeStrategy(maxCards: final maxCards) => objects.take(
         maxCards,
       ),
-      _ => strategy == null ? [objects.first] : objects,
+      _ => strategy == null && layout == null ? [objects.first] : objects,
     }.toList();
 
-    final bool reverse;
-    final CellMergeDirection? direction;
-    if (strategy is LayoutCellMergeStrategy) {
-      reverse = strategy.reverse;
-      direction = strategy.direction;
-    } else {
-      reverse = false;
-      direction = null;
-    }
+    final vertical = strategy is LayoutCellMergeStrategy
+        ? !strategy.horizontal
+        : fanVertical;
+    final extent = vertical ? height : width;
+    final cardExtent = vertical ? grid.cellSize.y : grid.cellSize.x;
+    final count = displayObjects.length;
+    final positions = switch (strategy) {
+      StackedCellMergeStrategy() => stackCardPositions(
+        extent: extent,
+        cardExtent: cardExtent,
+        count: count,
+        visiblePercentage: strategy.visiblePercentage,
+        reverse: strategy.fromEnd,
+      ),
+      DistributeCellMergeStrategy() => distributeCardPositions(
+        extent: extent,
+        cardExtent: cardExtent,
+        count: count,
+        fillVariableSpace: strategy.fillVariableSpace,
+        reverse: strategy.reverse,
+      ),
+      _ => null,
+    };
 
-    final renderObjects = displayObjects
-        .asMap()
-        .entries
-        .toList()
-        .reversed
-        .toList();
-    final cellRect = size.toRect();
-
-    for (final entry in renderObjects) {
-      final i = entry.key;
-      final object = entry.value;
-
-      final double x, y;
-      switch (strategy) {
-        case StackedCellMergeStrategy(
-          visiblePercentage: final visiblePercentage,
-        ):
-          final offsetStep = visiblePercentage / 100.0;
-          final count = displayObjects.length;
-
-          if (direction == CellMergeDirection.vertical) {
-            x = size.x / 2;
-            if (!reverse) {
-              final startY = grid.cellSize.y / 2;
-              y = startY + i * offsetStep * grid.cellSize.y;
-            } else {
-              final startY = size.y - grid.cellSize.y / 2;
-              y = startY - (count - 1 - i) * offsetStep * grid.cellSize.y;
-            }
-          } else {
-            y = size.y / 2;
-            if (!reverse) {
-              final startX = grid.cellSize.x / 2;
-              x = startX + i * offsetStep * grid.cellSize.x;
-            } else {
-              final startX = size.x - grid.cellSize.x / 2;
-              x = startX - (count - 1 - i) * offsetStep * grid.cellSize.x;
-            }
-          }
-        case DistributeCellMergeStrategy(
-          fillVariableSpace: final fillVariableSpace,
-        ):
-          final vertical = direction == CellMergeDirection.vertical;
-          final positions = distributeCardPositions(
-            extent: vertical ? size.y : size.x,
-            cardExtent: vertical ? grid.cellSize.y : grid.cellSize.x,
-            count: displayObjects.length,
-            fillVariableSpace: fillVariableSpace,
-            reverse: reverse,
-          );
-          x = vertical ? size.x / 2 : positions[i];
-          y = vertical ? positions[i] : size.y / 2;
-        default:
-          x = size.x / 2;
-          y = size.y / 2;
+    for (var i = count - 1; i >= 0; i--) {
+      final center = positions?[i];
+      // A manual stack may contain more cards than fit into the merged span.
+      if (center != null &&
+          (center < cardExtent / 2 - 0.001 ||
+              center > extent - cardExtent / 2 + 0.001)) {
+        continue;
       }
-
-      final cRect = Rect.fromCenter(
-        center: Offset(x, y),
-        width: grid.cellSize.x,
-        height: grid.cellSize.y,
+      final x = !vertical && center != null ? center : width / 2;
+      final y = vertical && center != null ? center : height / 2;
+      final object = displayObjects[i];
+      final variation = object.hidden || !visible ? null : object.variation;
+      final sprite =
+          await state.assetManager.loadFigureSprite(object.asset, variation) ??
+          game.blankSprite;
+      final scale = math.min(
+        grid.cellSize.x / sprite.srcSize.x,
+        grid.cellSize.y / sprite.srcSize.y,
       );
+      final spriteSize = sprite.srcSize * scale;
 
-      // Relaxed check to handle floating point precision
-      final bounds = cellRect.inflate(1);
-      if (bounds.contains(cRect.topLeft) &&
-          bounds.contains(cRect.bottomRight)) {
-        // A dragged piece fades independently of the tile beneath it.
-        final component = _GameCellObjectComponent(
-          paint: Paint()..isAntiAlias = false,
-          priority: 1,
+      // A merged hand or fan turns as one unit. Its exposed edges are
+      // already in local coordinates. Separate tableau cells turn in place.
+      final inTableau = i == 0 && layout != null;
+      FigureEdge? edge;
+      if (inTableau) {
+        edge = layout.strategy.startEdge;
+      } else if (i > 0) {
+        final step = positions == null
+            ? -StackLayout.fanStep * cardExtent
+            : positions[i] - positions[i - 1];
+        edge = exposedCardEdge(
+          step: step,
+          cardExtent: vertical ? spriteSize.y : spriteSize.x,
+          vertical: vertical,
         );
-        final sprite =
-            await state.assetManager.loadFigureSprite(
-              object.asset,
-              object.hidden || !visible ? null : object.variation,
-            ) ??
-            game.blankSprite;
-        component.sprite = sprite;
-
-        final scale =
-            (grid.cellSize.x / sprite.srcSize.x) <
-                (grid.cellSize.y / sprite.srcSize.y)
-            ? (grid.cellSize.x / sprite.srcSize.x)
-            : (grid.cellSize.y / sprite.srcSize.y);
-        component.size = sprite.srcSize * scale;
-        component.anchor = Anchor.center;
-        component.position = Vector2(x, y);
-        add(component);
-      } else {
-        // Optimization: Break if we are moving away from bounds
-        bool decreasing = true;
-        if (strategy is LayoutCellMergeStrategy && reverse) {
-          decreasing = false;
-        }
-
-        if (decreasing) {
-          if (direction == CellMergeDirection.horizontal) {
-            if (cRect.right < bounds.left) break;
-          } else {
-            if (cRect.bottom < bounds.top) break;
-          }
-        } else {
-          if (direction == CellMergeDirection.horizontal) {
-            if (cRect.left > bounds.right) break;
-          } else {
-            if (cRect.top > bounds.bottom) break;
-          }
+      }
+      final figure = edge != null && variation != null
+          ? state.assetManager.getFigure(object.asset)
+          : null;
+      final component = _GameCellObjectComponent(
+        patches: edge == null
+            ? const []
+            : figure?.stackArt?.patchesFor(
+                    figure.variations[variation],
+                    edge: edge,
+                    quarterTurns: inTableau ? turns : 0,
+                  ) ??
+                  const [],
+        inTableau: inTableau,
+        paint: Paint()..isAntiAlias = false,
+        priority: 1,
+      );
+      component.sprite = sprite;
+      component.size = spriteSize;
+      component.anchor = Anchor.center;
+      final fanOffset = layout == null || positions != null
+          ? 0.0
+          : i * StackLayout.fanStep * cardExtent;
+      component.position = Vector2(
+        vertical ? x : x - fanOffset,
+        vertical ? y - fanOffset : y,
+      );
+      _orient(component);
+      if (i == 0 && visible && grid.animateCards) {
+        final start = grid.takeOrigin(definition, object);
+        if (start != null) {
+          final end = component.position.clone();
+          component.position += start - position;
+          component.add(
+            MoveEffect.to(
+              end,
+              EffectController(duration: 0.18, curve: Curves.easeOutCubic),
+            ),
+          );
+        } else if (flipBack != null) {
+          component.reveal(flipBack);
         }
       }
+      add(component);
     }
   }
 
@@ -608,6 +637,15 @@ class GameCell extends PositionComponent
                   onClose();
                 },
               ),
+              if (bloc.state.world.toolbar.editable &&
+                  bloc.state.isCellVisible(toGlobalDefinition(bloc.state)))
+                ContextMenuButtonItem(
+                  label: AppLocalizations.of(context).rotateCellRight,
+                  onPressed: () {
+                    bloc.process(CellRotated(toGlobalDefinition(bloc.state)));
+                    onClose();
+                  },
+                ),
               ContextMenuButtonItem(
                 label: AppLocalizations.of(context).shuffle,
                 onPressed: () {
@@ -631,25 +669,18 @@ class GameCell extends PositionComponent
                 label: AppLocalizations.of(context).merge,
                 onPressed: () {
                   onClose();
+                  final table = bloc.state.table;
+                  final strategy = table.cells[definition]?.merge;
                   showDialog(
                     context: context,
                     builder: (context) => BlocProvider.value(
                       value: bloc,
                       child: MergeDialog(
                         cell: toGlobalDefinition(bloc.state),
-                        initialStrategy:
-                            bloc.state.table.cells[toDefinition()]?.merge,
-                        initialSpan: () {
-                          final strategy =
-                              bloc.state.table.cells[toDefinition()]?.merge;
-                          if (strategy is LayoutCellMergeStrategy) {
-                            return bloc.state.calculateLocalSpan(
-                              toDefinition(),
-                              strategy.direction,
-                            );
-                          }
-                          return 1;
-                        }(),
+                        initialStrategy: strategy is LayoutCellMergeStrategy
+                            ? strategy
+                            : null,
+                        initialSpan: table.mergeBounds(definition).span,
                       ),
                     ),
                   );
@@ -775,7 +806,7 @@ class MovePreview {
 
   MovePreview._(this._source, this._target, SpriteComponent piece, this._hints)
     : sprite = piece.sprite!,
-      size = piece.size.clone();
+      size = piece.size / _source._contentScale;
 
   VectorDefinition get to => _target.toDefinition();
   VectorDefinition get from => _source.toDefinition();
@@ -824,7 +855,7 @@ class _CellMarkers extends Component {
       );
     }
 
-    paint(hints.markerAt(position));
+    paint(game.hintMarker(position));
     if (game.preview == null &&
         (game.dragging?.$1 ?? game.bloc.state.selectedCell) == position) {
       paint('selection');
@@ -832,12 +863,12 @@ class _CellMarkers extends Component {
     paint(game.targetMarker(position));
     final pending = game.preview;
     if (foreground && pending != null && pending.to == position) {
-      pending.sprite.render(
-        canvas,
-        position: cell.size / 2,
-        size: pending.size,
-        anchor: Anchor.center,
-      );
+      canvas.save();
+      canvas.translate(cell.width / 2, cell.height / 2);
+      canvas.rotate(cell._contentAngle);
+      canvas.scale(cell._contentScale);
+      pending.sprite.render(canvas, size: pending.size, anchor: Anchor.center);
+      canvas.restore();
     }
   }
 }
@@ -845,13 +876,15 @@ class _CellMarkers extends Component {
 /// A local preview only. The normal move event commits the drop, if allowed.
 class PieceDrag {
   final GameCell _source;
-  final SpriteComponent _piece;
+  final _GameCellObjectComponent _piece;
   final GlobalVectorDefinition _from;
   final GameObject _object;
   final PointerDownEvent _down;
   GameCell? _target;
   bool _moving = false;
-  SpriteComponent? _ghost;
+  PositionComponent? _ghost;
+  final List<SpriteComponent> _lifted = [];
+  late final Vector2 _grab;
   final BoardHints? _hints;
 
   PieceDrag._(this._source, this._piece, this._from, this._object, this._down)
@@ -870,25 +903,66 @@ class PieceDrag {
           (point - _down.localPosition).distance >
               computeHitSlop(_down.kind, null));
 
+  void _lift() {
+    final layout = _source.grid.layout;
+    final origin = _source.position;
+    final start = _from.position;
+    final ghost = _ghost = PositionComponent(priority: 10000);
+    _grab = layout == null
+        ? _source.size / 2
+        : _source.game.camera.globalToLocal(_down.localPosition.toVector2()) -
+              origin;
+    void lift(GameCell cell, _GameCellObjectComponent piece) {
+      _lifted.add(piece);
+      ghost.add(
+        _GameCellObjectComponent.drag(
+          piece,
+          cell.position - origin + piece.position,
+          covered: cell.isCovered,
+        ),
+      );
+      piece.opacity = 0.35;
+    }
+
+    lift(_source, _piece);
+    if (layout != null &&
+        layout.strategy.spacing == null &&
+        start.y >= layout.firstRow &&
+        start.y <= layout.lastRow) {
+      final rest = _source.grid.children.whereType<GameCell>().where(
+        (cell) =>
+            cell.definition.x == start.x &&
+            cell.definition.y > start.y &&
+            cell.definition.y <= layout.lastRow &&
+            !cell.isRemoving,
+      );
+      for (final cell in rest) {
+        final piece = cell.children
+            .whereType<_GameCellObjectComponent>()
+            .lastOrNull;
+        if (piece != null) lift(cell, piece);
+      }
+    }
+    _source.grid.add(ghost);
+  }
+
   void move(Vector2 point, GameCell? target) {
     if (!_piece.isMounted) return;
     if (!_moving) {
       _moving = true;
-      _source.priority = 101; // Above merged cells.
       if (_hints?.moves != null) {
         _source.game.dragging = (_from.position, 0);
-        _ghost = SpriteComponent(
-          sprite: _piece.sprite,
-          size: _piece.size,
-          anchor: Anchor.center,
-          priority: 4,
-        );
-        _source.add(_ghost!);
-        _piece.opacity = 0.4;
+        _lift();
+      } else {
+        _source.priority = 101;
       }
     }
-    (_ghost ?? _piece).position =
-        _source.game.camera.globalToLocal(point) - _source.position;
+    final local = _source.game.camera.globalToLocal(point);
+    if (_ghost != null) {
+      _ghost!.position = local - _grab;
+    } else {
+      _piece.position = local - _source.position;
+    }
     if (_target == target) return;
     _target?.onHoverExit();
     _target = target;
@@ -898,12 +972,14 @@ class PieceDrag {
   void finish([GameCell? target]) {
     if (!_moving) return;
     _target?.onHoverExit();
-    _source.priority = 0;
     if (_ghost != null) {
       _ghost!.removeFromParent();
       _source.game.dragging = null;
-      _piece.opacity = 1;
+      for (final piece in _lifted) {
+        piece.opacity = 1;
+      }
     } else {
+      _source.priority = 0;
       _piece.position = _source.size / 2;
     }
     if (target == null || target == _source || !isCurrent) return;
@@ -915,7 +991,7 @@ class PieceDrag {
       return;
     }
     if (_hints?.moves != null) {
-      target.moveFrom(_from.position, 0);
+      target.moveFrom(_from.position, 0, drop: _ghost?.position);
       return;
     }
     if (cell?.objects.length != 1) return;
@@ -926,21 +1002,103 @@ class PieceDrag {
 }
 
 class _GameCellObjectComponent extends SpriteComponent {
-  _GameCellObjectComponent({super.paint, super.priority});
+  final List<FigurePatch> patches;
+  final bool inTableau;
+
+  _GameCellObjectComponent({
+    required this.patches,
+    required this.inTableau,
+    super.paint,
+    super.priority,
+  });
+
+  // The lifted run has the same overlap as the source, but is no longer
+  // parented by cells that can tell us which cards are covered.
+  _GameCellObjectComponent.drag(
+    _GameCellObjectComponent source,
+    Vector2 position, {
+    required bool covered,
+  }) : patches = covered ? source.patches : const [],
+       inTableau = false,
+       super(
+         sprite: source.sprite,
+         size: source.size,
+         position: position,
+         angle: source.angle,
+         anchor: Anchor.center,
+         paint: Paint()..isAntiAlias = false,
+       );
+
+  Sprite? _face;
+  double _flip = 1;
+
+  void reveal(Sprite back) {
+    _flip = 0;
+    _face = sprite;
+    sprite = back;
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    if (_flip >= 1) return;
+    _flip = math.min(1, _flip + dt / 0.22);
+    scale.x = math.max(0.01, math.cos(math.pi * _flip).abs());
+    if (_flip >= 0.5 && _face != null) {
+      sprite = _face;
+      _face = null;
+    }
+  }
+
+  // All patch coordinates belong to this face, relative to its own region
+  // in the sprite sheet. Packs without stack art keep their original art.
+  void _renderPatches(Canvas canvas, Sprite face) {
+    final origin = face.srcPosition.toOffset();
+    canvas.save();
+    canvas.scale(width / face.srcSize.x, height / face.srcSize.y);
+    for (final patch in patches) {
+      canvas.drawImageRect(
+        face.image,
+        Rect.fromLTWH(
+          origin.dx + patch.source.x,
+          origin.dy + patch.source.y,
+          patch.sourceSize.x.toDouble(),
+          patch.sourceSize.y.toDouble(),
+        ),
+        Rect.fromLTWH(
+          patch.offset.x.toDouble(),
+          patch.offset.y.toDouble(),
+          patch.size.x.toDouble(),
+          patch.size.y.toDouble(),
+        ),
+        paint,
+      );
+    }
+    canvas.restore();
+  }
 
   @override
   void render(Canvas canvas) {
-    final cell = parent as GameCell;
-    final pending = cell.game.preview;
-    if (pending != null &&
-        (pending.from == cell.toDefinition() ||
-            pending.to == cell.toDefinition())) {
-      return;
+    final cell = parent;
+    if (cell is GameCell) {
+      final pending = cell.game.preview;
+      if (pending != null &&
+          (pending.from == cell.toDefinition() ||
+              pending.to == cell.toDefinition())) {
+        return;
+      }
     }
     super.render(canvas);
+    if (_face == null &&
+        patches.isNotEmpty &&
+        sprite != null &&
+        (!inTableau || (cell is GameCell && cell.isCovered))) {
+      _renderPatches(canvas, sprite!);
+    }
   }
 }
 
 class _GameCellTileComponent extends SpriteComponent {
-  _GameCellTileComponent({super.paint, super.priority});
+  _GameCellTileComponent({super.paint, super.priority})
+    : super(anchor: Anchor.center);
 }

@@ -1,7 +1,9 @@
-import 'package:flame/components.dart' show CameraComponent;
+import 'package:flame/components.dart'
+    show CameraComponent, NineTileBoxComponent;
 import 'package:flame/game.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide TableCell;
 import 'package:setonix/bloc/multiplayer.dart';
@@ -12,6 +14,7 @@ import 'package:setonix/board/cell.dart';
 import 'package:setonix/board/game.dart';
 import 'package:setonix/board/hand/item.dart';
 import 'package:setonix/board/hand/view.dart';
+import 'package:setonix/pages/game/filter.dart';
 import 'package:setonix/services/file_system.dart';
 import 'package:setonix/services/network.dart';
 import 'package:setonix/src/generated/i18n/app_localizations.dart';
@@ -20,7 +23,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _boardOrigin = Offset(100, 80);
 
-Future<BoardGame> _openBoard(WidgetTester tester, {GameTable? table}) async {
+Future<BoardGame> _openBoard(
+  WidgetTester tester, {
+  GameTable? table,
+  bool controls = false,
+}) async {
   SharedPreferences.setMockInitialValues({});
   final settings = SettingsCubit(await SharedPreferences.getInstance());
   final network = NetworkService(settings);
@@ -54,7 +61,18 @@ Future<BoardGame> _openBoard(WidgetTester tester, {GameTable? table}) async {
             top: _boardOrigin.dy,
             width: 600,
             height: 450,
-            child: board.listenForPointerInput(GameWidget(game: board)),
+            child: BlocProvider.value(
+              value: bloc,
+              child: board.listenForPointerInput(
+                GameWidget(
+                  game: board,
+                  initialActiveOverlays: controls ? const ['filter'] : const [],
+                  overlayBuilderMap: {
+                    'filter': (_, _) => const GameFilterView(),
+                  },
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -256,6 +274,173 @@ void main() {
       },
     ),
   );
+
+  testWidgets('sandbox rotates the selected cell and keeps the board usable', (
+    tester,
+  ) async {
+    final board = await _openBoard(tester, controls: true);
+    Future<void> frames() async {
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    final right = find.byTooltip('Rotate cell 90° right');
+    expect(right, findsNothing);
+    await tester.tapAt(start);
+    await frames();
+    expect(board.bloc.state.selectedCell, source);
+    expect(find.text('0°'), findsOneWidget);
+    for (final (button, turns) in [
+      (find.byTooltip('Rotate cell 90° left'), 3),
+      (find.byTooltip('Rotate cell 180°'), 1),
+      (right, 2),
+    ]) {
+      await tester.tap(button);
+      await frames();
+      expect(board.bloc.state.table.getCell(source).quarterTurns, turns);
+      expect(board.bloc.state.selectedCell, source);
+      expect(find.text('${90 * turns}°'), findsWidgets);
+    }
+    await tester.tapAt(end);
+    await frames();
+    expect(board.bloc.state.selectedCell, target);
+    expect(find.text('0°'), findsOneWidget);
+    expect(board.bloc.state.table.getCell(source).quarterTurns, 2);
+    // A rapid second touch opens the sandbox context menu.
+    await tester.pump(kDoubleTapTimeout);
+    await tester.tapAt(end);
+    await frames();
+    expect(right, findsNothing);
+    board.bloc.add(const ToolbarUpdated(active));
+    await frames();
+    await tester.tapAt(start);
+    await frames();
+    expect(right, findsNothing);
+  });
+
+  testWidgets('a quick second tap releases a scripted selection', (
+    tester,
+  ) async {
+    final board = await openWithDie(tester);
+    board.bloc.add(const ToolbarUpdated(active));
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.tapAt(start);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(board.bloc.state.selectedCell, source);
+    await tester.tapAt(start);
+    await tester.pump(kDoubleTapMinTime);
+    expect(board.bloc.state.selectedCell, isNull);
+    expect(board.targetMarker(target), isNull);
+    expect(board.contextMenuController.isShown, isFalse);
+  });
+
+  testWidgets('hover borders clear on press and when leaving the board', (
+    tester,
+  ) async {
+    final board = await openWithDie(tester);
+    board.bloc.add(const ToolbarUpdated(active));
+    await tester.pump(const Duration(milliseconds: 16));
+    final cell = board.grid.children.whereType<GameCell>().singleWhere(
+      (c) => c.definition == source,
+    );
+    final border = cell.children.whereType<NineTileBoxComponent>().single;
+    Future<void> animate() async {
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    await mouse.moveTo(start);
+    await animate();
+    expect(border.opacity, 1);
+    await mouse.moveTo(const Offset(20, 20));
+    await animate();
+    expect(border.opacity, 0);
+
+    await mouse.moveTo(start);
+    await animate();
+    expect(border.opacity, 1);
+    // A script can handle the press without changing the cell contents.
+    await mouse.down(start);
+    await animate();
+    expect(border.opacity, 0);
+    await mouse.cancel();
+    await mouse.removePointer();
+  });
+
+  testWidgets('a new turn clears the old selection and move targets', (
+    tester,
+  ) async {
+    final board = await openWithDie(tester);
+    board.bloc.add(const ToolbarUpdated(active));
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.tapAt(start);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(board.targetMarker(target), 'move');
+
+    final refreshed = GameToolbarMapper.fromJson(active.toJson()).copyWith(
+      actions: [const ToolbarAction(id: 'draw', label: 'Offer draw')],
+    );
+    board.bloc.add(ToolbarUpdated(refreshed));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(board.bloc.state.selectedCell, source);
+    expect(board.bloc.state.showHand, isTrue);
+
+    board.bloc.add(
+      const ToolbarUpdated(
+        GameToolbar(editable: false, boardHints: BoardHints(moves: [])),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(board.bloc.state.selectedCell, isNull);
+    expect(board.bloc.state.showHand, isFalse);
+    board.bloc.add(const ToolbarUpdated(active));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(board.targetMarker(target), isNull);
+  });
+
+  testWidgets('a drag temporarily replaces only the scripted tap hints', (
+    tester,
+  ) async {
+    final board = await openWithDie(tester);
+    const previous = VectorDefinition(0, 0);
+    const oldTarget = VectorDefinition(1, 0);
+    const indicator = VectorDefinition(2, 0);
+    const unrelated = VectorDefinition(3, 0);
+    board.bloc.add(
+      const ToolbarUpdated(
+        GameToolbar(
+          editable: false,
+          boardHints: BoardHints(
+            names: ['selection', 'move', 'check'],
+            markers: [0, 0, 0, 1, 0, 1, 2, 0, 2, 3, 0, 1],
+            moves: [
+              [0, 0, 0, 1, 0, 1],
+              [1, 1, 0, 2, 1, 1],
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(board.hintMarker(previous), 'selection');
+    expect(board.hintMarker(oldTarget), 'move');
+    final drag = await tester.startGesture(start);
+    await drag.moveTo(end);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(board.hintMarker(previous), isNull);
+    expect(board.hintMarker(oldTarget), isNull);
+    expect(board.hintMarker(indicator), 'check');
+    expect(board.hintMarker(unrelated), 'move');
+    expect(board.targetMarker(target), 'move');
+    await drag.cancel();
+    await tester.pump(kDoubleTapMinTime);
+    expect(board.hintMarker(previous), 'selection');
+    expect(board.hintMarker(oldTarget), 'move');
+    expect(board.targetMarker(target), isNull);
+  });
 
   for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
     testWidgets(

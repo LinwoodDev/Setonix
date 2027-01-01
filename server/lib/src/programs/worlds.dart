@@ -17,7 +17,7 @@ class WorldsProgram extends ConsoleProgram {
         for (final name in worlds)
           [
             name,
-            server.getWorld(name)!.players.length,
+            server.getWorld(name)!.connectedChannels.length,
             server.getWorld(name)!.state.info.gameMode?.toString() ?? 'sandbox',
           ],
       ],

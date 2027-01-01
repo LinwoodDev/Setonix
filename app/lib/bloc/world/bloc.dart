@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bloc_concurrency/bloc_concurrency.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart' show ColorScheme;
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -31,7 +32,7 @@ class _WorldServerInterfaceImpl implements ServerInterface {
     WorldEvent event, {
     bool force = false,
     required String plugin,
-  }) => bloc.process(event);
+  }) => bloc._process(event);
 
   @override
   Future<void> sendEvent(
@@ -41,6 +42,7 @@ class _WorldServerInterfaceImpl implements ServerInterface {
   }) async {
     if (event is TableBoundsChanged ||
         event is CellMergeStrategyChanged ||
+        event is CellRotated ||
         event is ObjectsChanged) {
       // Trusted script output is applied in the server event queue. Validating
       // against the current state here races earlier queued output (for
@@ -63,8 +65,17 @@ class _WorldServerInterfaceImpl implements ServerInterface {
   WorldState get state => bloc.state.world;
 
   @override
-  List<int> get players =>
-      {kAuthorityChannel, ...bloc.state.multiplayer.clients}.toList();
+  List<int> get players {
+    final multiplayer = bloc.state.multiplayer;
+    final users = multiplayer.state.userManager;
+    // A socket may still be awaiting authentication. The local host can
+    // play offline and is never registered as a remote user.
+    return [
+      kAuthorityChannel,
+      for (final id in multiplayer.clients)
+        if (users?.getUser(id) != null) id,
+    ];
+  }
 
   @override
   String getScriptState(String plugin) => bloc._scriptStates[plugin] ?? '{}';
@@ -84,7 +95,9 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
   bool _collectingScriptState = false;
   final _subscriptions = <StreamSubscription<dynamic>>[];
   (ServerWorldEvent, Completer<void>)? _applying;
-  Future<void>? _activeRequest;
+  final _activeRequests = <Future<void>>{};
+  Future<void>? _closeFuture;
+
   WorldBloc({
     required MultiplayerCubit multiplayer,
     required ColorScheme colorScheme,
@@ -113,17 +126,12 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
     _subscriptions.addAll([
       multiplayer.events.listen(add),
       multiplayer.inits.listen((e) {
-        if (e.$1 != kAnyChannel) _processEvent(NetworkerPacket(null, e.$1));
+        if (e.$1 != kAnyChannel) _networkRequest(NetworkerPacket(null, e.$1));
       }),
       multiplayer.leaves.listen(
         (e) => pluginSystem.runLeaveCallback(e.$1, e.$2),
       ),
-      multiplayer.serverEvents
-          .asyncMap(
-            (packet) =>
-                _activeRequest = _processEvent(packet).catchError(addError),
-          )
-          .listen(null),
+      multiplayer.serverEvents.asyncMap(_networkRequest).listen(null),
     ]);
 
     on<CellSwitched>((event, emit) {
@@ -131,7 +139,7 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
         state.copyWith(
           selectedCell: event.selected ? event.cell : state.selectedCell,
           selectedDeck: null,
-          showHand: true,
+          showHand: state.world.toolbar.boardHints?.stacks == null,
         ),
       );
     });
@@ -152,7 +160,24 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
         final newWorld = processed.state;
         processed.responses.forEach(process);
         if (newWorld == null) return;
-        emit(state.copyWith(world: newWorld));
+        // A cell selection belongs to the table and the current set of legal
+        // moves. Refreshing only toolbar buttons or markers keeps it intact.
+        final clearSelection =
+            state.selectedCell != null &&
+            (world.tableName != newWorld.tableName ||
+                !const DeepCollectionEquality().equals(
+                  world.toolbar.boardHints?.moves,
+                  newWorld.toolbar.boardHints?.moves,
+                ));
+        emit(
+          clearSelection
+              ? state.copyWith(
+                  world: newWorld,
+                  selectedCell: null,
+                  showHand: false,
+                )
+              : state.copyWith(world: newWorld),
+        );
         if (newWorld.needsSaveSince(world)) _scheduleSave();
       } on FatalServerEventError catch (e) {
         state.multiplayer.raiseError(e);
@@ -228,7 +253,9 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
   // One action can change several cells, the notes and script storage.
   // Batch those changes without holding up input or postponing saves indefinitely.
   void _scheduleSave({bool collectScriptState = true}) {
-    if (state.name == null) return;
+    // Closing hooks restore the board. The final write includes those changes
+    // without starting another WorldSaving while Luau is shutting down.
+    if (state.name == null || _closeFuture != null) return;
     _pendingScriptCollection =
         collectScriptState || _pendingScriptCollection == true;
     if (_saveFuture != null) return;
@@ -392,7 +419,25 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
     await applied.future;
   }
 
-  Future<void> process(WorldEvent event) async {
+  Future<void> _networkRequest(NetworkerPacket<WorldEvent?> packet) =>
+      _trackRequest(_processEvent(packet).catchError(addError));
+
+  Future<void> _trackRequest(Future<void> request) async {
+    _activeRequests.add(request);
+    try {
+      await request;
+    } finally {
+      _activeRequests.remove(request);
+    }
+  }
+
+  Future<void> process(WorldEvent event) {
+    if (_closeFuture != null || isClosed) return Future.value();
+    return _trackRequest(_process(event));
+  }
+
+  // Scripts already running may still emit events during shutdown.
+  Future<void> _process(WorldEvent event) async {
     switch (event) {
       case LocalWorldEvent e:
         add(e);
@@ -424,12 +469,20 @@ class WorldBloc extends Bloc<PlayableWorldEvent, ClientWorldState> {
   }
 
   @override
-  Future<void> close() async {
-    await Future.wait(_subscriptions.map((s) => s.cancel()));
-    await _activeRequest;
-    await save();
-    await pluginSystem.closeAll();
-    await super.close();
-    await save(collectScriptState: false);
-  }
+  Future<void> close() => _closeFuture ??= () async {
+    _autosave?.cancel();
+    _autosave = null;
+    try {
+      await Future.wait(_subscriptions.map((s) => s.cancel()));
+      await Future.wait(_activeRequests);
+      await save();
+      await pluginSystem.closeAll();
+      await super.close();
+      await save(collectScriptState: false);
+    } catch (_) {
+      // The game page lets the player retry a failed save.
+      _closeFuture = null;
+      rethrow;
+    }
+  }();
 }

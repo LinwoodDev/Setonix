@@ -21,13 +21,79 @@ void main() {
   tearDownAll(disposePluginSystem);
 
   test(
+    'scripts turn cells in both directions and can veto user rotation',
+    () async {
+      final game = await ScriptGame.load(r'''
+      local cell = Setonix.cell(2, 1)
+      assert(cell:quarterTurns() == 0)
+      cell:rotate()
+      cell:rotate(2)
+      Setonix.send(Setonix.server.events.cellRotated(cell, -1))
+      assert(not pcall(function() cell:rotate(0.5) end))
+      Setonix.events.block({"cell_rotated"})
+    ''');
+      addTearDown(game.dispose);
+      expect(game.sent.whereType<CellRotated>().map((e) => e.quarterTurns), [
+        1,
+        2,
+        -1,
+      ]);
+      expect(
+        game.sharedState.table
+            .getCell(const VectorDefinition(2, 1))
+            .quarterTurns,
+        2,
+      );
+      expect(
+        await game.event(CellRotated(GlobalVectorDefinition('', 2, 1)), 1),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'a script can stack cards upward across three free-play cells',
+    () async {
+      final game = await ScriptGame.load(r'''
+      Setonix.cell(1, 2):layout({
+        type = "StackedCellMergeStrategy",
+        startEdge = "bottom",
+        visiblePercentage = 40,
+      }, 3)
+      Setonix.cell(3, 2):layout({type = "StackedCellMergeStrategy"})
+    ''');
+      addTearDown(game.dispose);
+      final table = game.sharedState.table;
+      const origin = VectorDefinition(1, 2);
+      final merge = table.getCell(origin).merge as StackedCellMergeStrategy;
+      expect(merge.startEdge, FigureEdge.bottom);
+      expect(merge.visiblePercentage, 40);
+      expect(table.getParentCell(const VectorDefinition(1, 0)), origin);
+      final defaults =
+          table.getCell(const VectorDefinition(3, 2)).merge
+              as StackedCellMergeStrategy;
+      expect(defaults.startEdge, FigureEdge.top);
+      expect(defaults.visiblePercentage, 10);
+    },
+  );
+
+  test(
     'toolbar keeps free play distinct from an explicitly locked board',
     () async {
       final game = await ScriptGame.load(r'''
+      local stacks = {
+        type = "StackedCellMergeStrategy",
+        firstRow = 0, lastRow = 3,
+        startEdge = "right", visiblePercentage = 46,
+        spacing = {x = 0.5, y = 0.46},
+      }
       Setonix.player(1):setToolbar({boardHints = {
         markers = {{cell = {x = -2, y = 1}, marker = "portal"}},
+        stacks = stacks,
       }})
-      Setonix.player(2):setToolbar({boardHints = {moves = {}}})
+      stacks.firstRow, stacks.lastRow, stacks.spacing = nil, nil, nil
+      stacks.startEdge, stacks.visiblePercentage = nil, nil
+      Setonix.player(2):setToolbar({boardHints = {moves = {}, stacks = stacks}})
     ''');
       addTearDown(game.dispose);
       BoardHints hints(int id) {
@@ -39,6 +105,19 @@ void main() {
 
       const cell = VectorDefinition(-2, 1);
       expect(hints(1).markerAt(cell), 'portal');
+      final stacks = hints(1).stacks!;
+      expect(stacks.startEdge, FigureEdge.right);
+      expect(stacks.visiblePercentage, 46);
+      expect(stacks.firstRow, 0);
+      expect(stacks.lastRow, 3);
+      expect(stacks.spacing?.x, 0.5);
+      expect(stacks.spacing?.y, 0.46);
+      final defaults = hints(2).stacks!;
+      expect(defaults.startEdge, FigureEdge.top);
+      expect(defaults.visiblePercentage, 10);
+      expect(defaults.firstRow, isNull);
+      expect(defaults.lastRow, isNull);
+      expect(defaults.spacing, isNull);
       expect(hints(1).canDrag(cell, 2), isTrue);
       expect(hints(2).canDrag(cell, 0), isFalse);
       expect(hints(2).markerAt(cell), isNull);
@@ -77,6 +156,40 @@ void main() {
         'king',
       );
       expect(game.state.data.getNote('Chess'), contains('White to move'));
+    },
+  );
+
+  test(
+    'pack libraries run in order with the main script namespace and storage',
+    () async {
+      final pack = SetonixData.empty()
+          .setMode(
+            'sample',
+            GameMode(
+              script: 'main.luau',
+              libraries: ['base.lua', 'shared.luau'],
+            ),
+          )
+          .setScript('base.lua', 'local base = 40 -- no trailing newline')
+          .setScript('shared.luau', '''
+            local total = base + 2
+            assert(Setonix.pluginId() == "core:main.luau")
+          ''')
+          .setScript('main.luau', '''
+            assert(total == 42)
+            Setonix.storage.set("result", total)
+          ''');
+      final game = ScriptGame();
+      final system = PluginSystem(server: game);
+      addTearDown(() => system.dispose(false));
+      expect(
+        await system.loadGameMode(
+          _Assets(pack),
+          ItemLocation('core', 'sample'),
+        ),
+        isNotNull,
+      );
+      expect(game.states.keys, ['core:main.luau']);
     },
   );
 

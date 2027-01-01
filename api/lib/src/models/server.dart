@@ -7,7 +7,8 @@ import 'meta.dart';
 
 part 'server.mapper.dart';
 
-const kSetonixProtocolVersion = 1;
+// Version 2 adds the CellRotated event and per-player board projections.
+const kSetonixProtocolVersion = 2;
 const kSupportedSetonixProtocolVersions = <int>[kSetonixProtocolVersion];
 const kSetonixServerProtocolVersions = <int>[kSetonixProtocolVersion];
 const kSetonixProtocolQueryParameter = 'setonixProtocol';
@@ -78,7 +79,7 @@ final class ListGameServer extends GameServer with ListGameServerMappable {
   String get display => name.isEmpty ? address : name;
 
   Uri buildAddress({bool webSockets = true}) =>
-      buildServerAddress(Uri.parse(address), secure, webSockets: webSockets);
+      parseServerAddress(address, secure, webSockets: webSockets);
 }
 
 @MappableClass()
@@ -93,20 +94,25 @@ final class BrowsedGameServer extends ListGameServer
   });
 }
 
-Uri buildServerAddress(Uri uri, bool secure, {bool webSockets = true}) {
-  // Uri.parse treats host:port as a scheme and a path. Parse it as an
-  // authority so ports, paths and query parameters keep their meaning.
-  if (!uri.hasAuthority) {
-    uri = Uri.parse('//${uri.toString()}');
-  }
+Uri buildServerAddress(Uri uri, bool secure, {bool webSockets = true}) =>
+    parseServerAddress(uri.toString(), secure, webSockets: webSockets);
+
+/// Connect directly to the given host, using the game port when omitted.
+Uri parseServerAddress(String address, bool secure, {bool webSockets = true}) {
+  // Parse as a WebSocket URI from the start. Uri.parse would otherwise treat
+  // host:port as a scheme and strip explicit default ports from HTTP(S) URLs.
+  final authorityAndPath = address.trim().replaceFirst(
+    RegExp(r'^(?:[a-zA-Z][a-zA-Z0-9+.-]*:)?//'),
+    '',
+  );
+  var uri = Uri.parse('${secure ? 'wss' : 'ws'}://$authorityAndPath');
   if (uri.host.isEmpty) {
     throw const FormatException('A server address must include a host.');
   }
-  uri = uri.replace(scheme: (webSockets ? 'ws' : 'http') + (secure ? 's' : ''));
   if (!uri.hasPort) {
     uri = uri.replace(port: kDefaultPort);
   }
-  return uri;
+  return webSockets ? uri : uri.replace(scheme: secure ? 'https' : 'http');
 }
 
 @MappableClass()

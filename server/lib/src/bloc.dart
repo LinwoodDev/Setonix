@@ -331,7 +331,7 @@ class WorldBloc extends Bloc<PlayableWorldEvent, WorldState>
         }
         for (final packet in process.buildUpdatePacketsFor(
           state,
-          players,
+          connectedChannels,
           event.needsUpdate,
         )) {
           await sendEvent(packet.data, target: packet.channel);
@@ -467,10 +467,23 @@ class WorldBloc extends Bloc<PlayableWorldEvent, WorldState>
     String? plugin,
   }) => server.sendEvent(event, target: target, worldName: worldName);
 
-  @override
-  List<int> get players => server.players.keys
+  List<int> get connectedChannels => server.players.keys
       .where((channel) => server.getUserWorldName(channel) == worldName)
       .toList(growable: false);
+
+  // Only authenticated users able to submit game actions can occupy a
+  // script seat. Public broadcasts still go to all connected channels.
+  @override
+  List<int> get players {
+    final roles = server.configManager.serverRoles;
+    return connectedChannels
+        .where((id) {
+          final user = server.userManager.getUser(id);
+          return user != null &&
+              rolesAllowPermission(user.roles, ServerPermission.play, roles);
+        })
+        .toList(growable: false);
+  }
 
   @override
   String getScriptState(String plugin) => _scriptStates[plugin] ?? '{}';

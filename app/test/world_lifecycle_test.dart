@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:networker/networker.dart';
 import 'package:setonix/bloc/multiplayer.dart';
 import 'package:setonix/bloc/world/bloc.dart';
 import 'package:setonix/services/file_system.dart';
@@ -35,6 +36,34 @@ WorldBloc _open(MultiplayerCubit multiplayer) => WorldBloc(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'scripts can seat the local host and registered guest connections',
+    () async {
+      final session = MultiplayerCubit(_Network());
+      addTearDown(session.close);
+      final world = _open(session);
+      addTearDown(world.close);
+      final server = world.pluginSystem.server;
+      expect(server.players, [kAuthorityChannel]);
+      await session.createSocket(port: 0);
+      final host = session.state as MultiplayerConnectedState;
+      final socket = await WebSocket.connect(
+        addSetonixProtocolVersion(host.networker.address.replace(scheme: 'ws'))
+            .toString(),
+      );
+      addTearDown(socket.close);
+      await socket.asBroadcastStream().first;
+      final guest = session.clients.single;
+      expect(server.players, [kAuthorityChannel, guest]);
+      // A connected channel without an authenticated user is not a player.
+      host.userManager.removeUser(guest);
+      expect(session.clients, contains(guest));
+      expect(server.players, [kAuthorityChannel]);
+      await host.userManager.addUser(guest);
+      expect(server.players, [kAuthorityChannel, guest]);
+    },
+  );
 
   test(
     'a guest’s move targets and decisions stay off the host board',
@@ -87,6 +116,39 @@ void main() {
       }
     },
   );
+
+  test('closing waits for an offline script and ignores later input', () async {
+    final session = _Multiplayer();
+    addTearDown(session.close);
+    addTearDown(session.updates.close);
+    final world = _open(session);
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    final seen = <String>[];
+    await world.pluginSystem.registerPlugin('game', (server) {
+      final plugin = SetonixPlugin(server);
+      plugin.eventSystem.on<MessageRequest>((event) async {
+        seen.add(event.clientEvent.message);
+        if (!entered.isCompleted) entered.complete();
+        await release.future;
+        event.cancelled = true;
+      });
+      return plugin;
+    });
+
+    final action = world.process(MessageRequest('first'));
+    await entered.future.timeout(const Duration(seconds: 5));
+    final closing = world.close();
+    final lateAction = world.process(MessageRequest('late'));
+    await Future<void>.delayed(Duration.zero);
+    final loaded = world.pluginSystem.plugins.contains('game');
+    release.complete();
+    await Future.wait([action, lateAction, closing]);
+
+    expect(loaded, isTrue);
+    expect(seen, ['first']);
+    expect(world.pluginSystem.plugins, isEmpty);
+  });
 
   test(
     'disconnect discards a pending request from the old host session',

@@ -139,7 +139,13 @@ end
 
 local function normalize_board_hints(hints)
   if hints == nil then return nil end
-  local result = { table = hints.table or "", names = copy_array(), markers = copy_array() }
+  local result = {
+    table = hints.table or "",
+    names = copy_array(),
+    markers = copy_array(),
+    stacks = hints.stacks,
+    view = hints.view,
+  }
   local ids = {}
 
   local function append_cell(row, cell)
@@ -292,6 +298,7 @@ local EventAliases = {
   objects_removed = "ObjectsRemoved",
   cell_hide_changed = "CellHideChanged",
   cell_hidden = "CellHideChanged",
+  cell_rotated = "CellRotated",
   object_index_changed = "ObjectIndexChanged",
   team_changed = "TeamChanged",
   team_removed = "TeamRemoved",
@@ -592,6 +599,10 @@ function CellMethods:tiles()
   return self:raw().tiles or {}
 end
 
+function CellMethods:quarterTurns()
+  return self:raw().quarterTurns or 0
+end
+
 function CellMethods:isEmpty()
   local cell = self:raw()
   return #(cell.objects or {}) == 0 and #(cell.tiles or {}) == 0
@@ -638,6 +649,10 @@ end
 
 function CellMethods:layout(strategy, span, target)
   return Setonix.send(Setonix.server.events.mergeStrategyChanged(self, strategy, span), target)
+end
+
+function CellMethods:rotate(quarter_turns, target)
+  return Setonix.send(Setonix.server.events.cellRotated(self, quarter_turns), target)
 end
 
 function CellMethods:spawnObject(asset, options, target)
@@ -1178,6 +1193,16 @@ Setonix.server.events = {
       cell = global_cell,
       object = object,
       hide = hide,
+    })
+  end,
+  cellRotated = function(cell, quarter_turns)
+    if quarter_turns == nil then quarter_turns = 1 end
+    if type(quarter_turns) ~= "number" or quarter_turns % 1 ~= 0 then
+      error("Cell rotation requires an integer number of quarter turns", 2)
+    end
+    return create_event("CellRotated", {
+      cell = normalize_global_cell(cell),
+      quarterTurns = quarter_turns,
     })
   end,
   objectIndexChanged = function(cell, object, index)

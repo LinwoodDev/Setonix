@@ -33,50 +33,78 @@ class GameTable with GameTableMappable {
   bool containsCell(VectorDefinition position) =>
       !isRestricted || position.inBounds(minCell!, maxCell!);
 
+  VectorDefinition getParentCell(VectorDefinition position) =>
+      switch (cells[position]?.merge) {
+        MergedCellStrategy(:final parent) => parent,
+        _ => position,
+      };
+
   bool canMerge(
-    VectorDefinition start,
-    CellMergeDirection direction,
+    VectorDefinition anchor,
+    LayoutCellMergeStrategy? layout,
     int span,
   ) {
-    var current = start;
-    for (var i = 0; i < span; i++) {
-      if (!containsCell(current)) return false;
-      current = direction == CellMergeDirection.horizontal
-          ? VectorDefinition(current.x + 1, current.y)
-          : VectorDefinition(current.x, current.y + 1);
+    if (span < 1 || span > maxMergeSpan || !containsCell(anchor)) return false;
+    if (cells[anchor]?.merge is MergedCellStrategy) return false;
+    if (layout == null) return true;
+    for (var i = 1; i < span; i++) {
+      final position = layout.cellAt(anchor, i);
+      if (!containsCell(position)) return false;
+      if (cells[position]?.merge != null && getParentCell(position) != anchor) {
+        return false;
+      }
     }
     return true;
   }
 
-  int calculateSpan(VectorDefinition start, CellMergeDirection direction) {
-    var current = start;
-    for (var span = 1; span < maxMergeSpan; span++) {
-      current = direction == CellMergeDirection.horizontal
-          ? VectorDefinition(current.x + 1, current.y)
-          : VectorDefinition(current.x, current.y + 1);
-      if (!containsCell(current)) return span;
-      final cell = cells[current];
-      final strategy = cell?.merge;
-      if (strategy is! MergedCellStrategy || strategy.direction != direction) {
-        return span;
-      }
+  /// The upper left corner can differ from the selected cell.
+  ({VectorDefinition origin, int span}) mergeBounds(VectorDefinition anchor) {
+    final layout = cells[anchor]?.merge;
+    if (layout is! LayoutCellMergeStrategy) return (origin: anchor, span: 1);
+
+    var span = 1;
+    while (span < maxMergeSpan) {
+      final position = layout.cellAt(anchor, span);
+      if (!containsCell(position) || getParentCell(position) != anchor) break;
+      span++;
     }
-    return maxMergeSpan;
+    final origin = layout.fromEnd ? layout.cellAt(anchor, span - 1) : anchor;
+    return (origin: origin, span: span);
   }
 
-  VectorDefinition getParentCell(VectorDefinition position) {
-    var current = position;
-    for (var depth = 0; depth < maxMergeSpan; depth++) {
-      final cell = cells[current];
-      final strategy = cell?.merge;
-      if (strategy is MergedCellStrategy) {
-        current = strategy.direction == CellMergeDirection.horizontal
-            ? VectorDefinition(current.x - 1, current.y)
-            : VectorDefinition(current.x, current.y - 1);
-      } else {
-        return current;
+  GameTable withMerge(
+    VectorDefinition anchor,
+    LayoutCellMergeStrategy? layout,
+    int span,
+  ) {
+    final updated = Map.of(cells);
+    final cell = getCell(anchor);
+    final old = cell.merge;
+    if (old is LayoutCellMergeStrategy) {
+      // Resizing hides cells but keeps their stored links.
+      for (var i = 1; i < maxMergeSpan; i++) {
+        final position = old.cellAt(anchor, i);
+        if (getParentCell(position) != anchor) break;
+        final released = getCell(position).copyWith(merge: null);
+        if (released.isEmpty) {
+          updated.remove(position);
+        } else {
+          updated[position] = released;
+        }
       }
     }
-    return current;
+
+    final objects = cell.objects.toList();
+    if (layout != null) {
+      final link = MergedCellStrategy(anchor);
+      for (var i = 1; i < span; i++) {
+        final position = layout.cellAt(anchor, i);
+        final neighbor = updated[position] ?? TableCell();
+        objects.addAll(neighbor.objects);
+        updated[position] = neighbor.copyWith(merge: link, objects: []);
+      }
+    }
+    updated[anchor] = cell.copyWith(merge: layout, objects: objects);
+    return copyWith.cellsBox(content: updated);
   }
 }

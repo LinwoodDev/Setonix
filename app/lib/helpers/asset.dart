@@ -13,6 +13,7 @@ class GameAssetManager extends AssetManager {
   final Map<String, SetonixData> _loadedPacks = {};
   final Map<String, TranslationsStore> _loadedTranslations = {};
   final Map<ItemLocation?, Future<Image>> _cachedImages = {};
+  final Map<ItemLocation, FigureDefinition> _figures = {};
 
   final SetonixFileSystem fileSystem;
 
@@ -57,6 +58,15 @@ class GameAssetManager extends AssetManager {
     return image.then(
       (e) => Sprite(e, srcPosition: srcPosition, srcSize: srcSize),
     );
+  }
+
+  // Stack artwork and the sprite use the same definition. Avoid parsing
+  // the complete set of variations for every card in the deck.
+  @override
+  FigureDefinition? getFigure(ItemLocation location) {
+    final figure = _figures[location] ?? super.getFigure(location);
+    if (figure != null) _figures[location] = figure;
+    return figure;
   }
 
   Future<Sprite?> loadFigureSprite(
@@ -106,6 +116,7 @@ class GameAssetManager extends AssetManager {
     for (final file in <SetonixFile>[...files, corePack]) {
       try {
         final pack = file.load();
+        _figures.removeWhere((key, _) => key.namespace == file.identifier);
         _loadedPacks[file.identifier] = pack;
         _loadedTranslations[file.identifier] = pack.getTranslationsStore(
           getLocale: () => currentLocale,
@@ -134,6 +145,7 @@ class GameAssetManager extends AssetManager {
   }
 
   void unloadPacks(Iterable<String> keys) {
+    _figures.removeWhere((key, _) => keys.contains(key.namespace));
     _loadedTranslations.removeWhere((e, _) => keys.contains(e));
     for (final key in keys) {
       if (_loadedPacks.remove(key) != null) clearImagesFromNamespace(key);

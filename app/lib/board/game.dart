@@ -6,14 +6,15 @@ import 'package:flame/events.dart';
 import 'package:flame/extensions.dart' show OffsetExtension;
 import 'package:flame/game.dart';
 import 'package:flame_bloc/flame_bloc.dart';
-import 'package:flutter/gestures.dart';
+import 'package:flutter/gestures.dart' hide PointerMoveEvent;
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/widgets.dart' hide PointerMoveEvent;
 import 'package:setonix/bloc/settings.dart';
 import 'package:setonix/bloc/world/bloc.dart';
 import 'package:setonix/bloc/world/local.dart';
 import 'package:setonix/bloc/world/state.dart';
 import 'package:setonix/board/cell.dart';
+import 'package:setonix/board/background.dart';
 import 'package:setonix/board/grid.dart';
 import 'package:setonix/board/camera_bounds.dart';
 import 'package:setonix/board/hand/view.dart';
@@ -56,6 +57,13 @@ class BoardGame extends FlameGame
 
   bool get hasMoveRules => hints?.moves != null;
 
+  bool get usesFelt =>
+      hints?.stacks != null && bloc.state.table.background == null;
+
+  @override
+  Color backgroundColor() =>
+      usesFelt ? GameBoardBackground.felt : super.backgroundColor();
+
   bool canDrag(VectorDefinition from, int index) =>
       preview?.awaitingUpdate != true && (hints?.canDrag(from, index) ?? true);
 
@@ -65,6 +73,31 @@ class BoardGame extends FlameGame
   String? targetMarker(VectorDefinition cell) {
     final from = dragging?.$1 ?? bloc.state.selectedCell;
     return from == null ? null : moveTarget(from, dragging?.$2 ?? 0, cell);
+  }
+
+  VectorDefinition? scriptedSourceFor(VectorDefinition target) {
+    final data = hints;
+    if (data == null) return null;
+    for (final row in data.moves ?? const <List<int>>[]) {
+      if (row.length < 6 || row[2] != 0) continue;
+      final source = VectorDefinition(row[0], row[1]);
+      if (data.markerAt(source) == 'selection' &&
+          data.target(source, 0, target) != null) {
+        return source;
+      }
+    }
+    return null;
+  }
+
+  String? hintMarker(VectorDefinition cell) {
+    final data = hints;
+    final key = data?.markerAt(cell);
+    if (dragging == null || data == null || data.moves == null) return key;
+    // The drag supplies its own source and targets. Only suppress markers
+    // belonging to a tap-selected move, keeping independent game indicators.
+    if (key == 'selection' && data.canDrag(cell, 0)) return null;
+    if (key == 'move' && scriptedSourceFor(cell) != null) return null;
+    return key;
   }
 
   void _updateMarkers(double dt) {
@@ -226,7 +259,19 @@ class BoardGame extends FlameGame
       final point = event.localPosition.toVector2();
       _zoomAt(point, math.pow(event.scale, 0.4).toDouble());
     },
-    child: child,
+    child: MouseRegion(
+      onExit: (event) {
+        // Flame only dispatches hover stops on moves inside the game widget.
+        final stop = PointerMoveEvent.fromPointerHoverEvent(
+          this,
+          PointerHoverEvent(pointer: event.pointer, position: event.position),
+        );
+        for (final component in descendants().whereType<HoverCallbacks>()) {
+          if (component.isHovered) component.onPointerMoveStop(stop);
+        }
+      },
+      child: child,
+    ),
   );
 
   GameCell? _cellAt(Offset position) {
@@ -398,6 +443,8 @@ class BoardGame extends FlameGame
   Rect? get boardBounds {
     final table = bloc.state.table;
     if (!table.isRestricted) return null;
+    final layout = grid.layout;
+    if (layout != null) return layout.bounds;
     final minimum = table.minCell!;
     final maximum = table.maxCell!;
     return Rect.fromLTRB(
@@ -421,12 +468,16 @@ class BoardGame extends FlameGame
     final view = camera.viewfinder;
     // Fit once with space for the hand and its label, even while hidden.
     // Selecting a cell must not change the scale or move the fitted board.
-    final bottomInset = _hand.height + 8.0;
+    final bottomInset = grid.layout == null || bloc.state.showHand
+        ? _hand.height + 8.0
+        : 12.0;
     final selected = bloc.state.showHand ? bloc.state.selectedCell : null;
     // At manual zoom or on an unbounded table, reveal the selected cell once
     // so the player can still pan freely while the hand is open.
     if (selected != null && selected != _handCell) {
-      final cellBottom = (selected.y + 1) * grid.cellSize.y;
+      final cellBottom =
+          grid.layout?.strips[selected]?.bottom ??
+          (selected.y + 1) * grid.cellSize.y;
       final visibleBottom =
           camera.visibleWorldRect.bottom - bottomInset / view.zoom;
       if (cellBottom > visibleBottom) {

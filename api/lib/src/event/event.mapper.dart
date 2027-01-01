@@ -5781,6 +5781,7 @@ class HybridWorldEventMapper extends SubClassMapperBase<HybridWorldEvent> {
       ObjectsSpawnedMapper.ensureInitialized();
       ObjectsMovedMapper.ensureInitialized();
       CellHideChangedMapper.ensureInitialized();
+      CellRotatedMapper.ensureInitialized();
       ObjectIndexChangedMapper.ensureInitialized();
       TeamChangedMapper.ensureInitialized();
       TeamRemovedMapper.ensureInitialized();
@@ -6871,6 +6872,168 @@ class _CellHideChangedCopyWithImpl<$R, $Out>
 }
 
 /// @nodoc
+class CellRotatedMapper extends SubClassMapperBase<CellRotated> {
+  CellRotatedMapper._();
+
+  static CellRotatedMapper? _instance;
+  static CellRotatedMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = CellRotatedMapper._());
+      HybridWorldEventMapper.ensureInitialized().addSubMapper(_instance!);
+      GlobalVectorDefinitionMapper.ensureInitialized();
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'CellRotated';
+
+  static GlobalVectorDefinition _$cell(CellRotated v) => v.cell;
+  static const Field<CellRotated, GlobalVectorDefinition> _f$cell = Field(
+    'cell',
+    _$cell,
+  );
+  static int _$quarterTurns(CellRotated v) => v.quarterTurns;
+  static const Field<CellRotated, int> _f$quarterTurns = Field(
+    'quarterTurns',
+    _$quarterTurns,
+    opt: true,
+    def: 1,
+  );
+
+  @override
+  final MappableFields<CellRotated> fields = const {
+    #cell: _f$cell,
+    #quarterTurns: _f$quarterTurns,
+  };
+
+  @override
+  final String discriminatorKey = 'type';
+  @override
+  final dynamic discriminatorValue = 'CellRotated';
+  @override
+  late final ClassMapperBase superMapper =
+      HybridWorldEventMapper.ensureInitialized();
+
+  @override
+  final MappingHook hook = const QuarterTurnsHook();
+  static CellRotated _instantiate(DecodingData data) {
+    return CellRotated(
+      data.dec(_f$cell),
+      quarterTurns: data.dec(_f$quarterTurns),
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static CellRotated fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<CellRotated>(map);
+  }
+
+  static CellRotated fromJson(String json) {
+    return ensureInitialized().decodeJson<CellRotated>(json);
+  }
+}
+
+/// @nodoc
+mixin CellRotatedMappable {
+  String toJson() {
+    return CellRotatedMapper.ensureInitialized().encodeJson<CellRotated>(
+      this as CellRotated,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return CellRotatedMapper.ensureInitialized().encodeMap<CellRotated>(
+      this as CellRotated,
+    );
+  }
+
+  CellRotatedCopyWith<CellRotated, CellRotated, CellRotated> get copyWith =>
+      _CellRotatedCopyWithImpl<CellRotated, CellRotated>(
+        this as CellRotated,
+        $identity,
+        $identity,
+      );
+  @override
+  String toString() {
+    return CellRotatedMapper.ensureInitialized().stringifyValue(
+      this as CellRotated,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return CellRotatedMapper.ensureInitialized().equalsValue(
+      this as CellRotated,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return CellRotatedMapper.ensureInitialized().hashValue(this as CellRotated);
+  }
+}
+
+/// @nodoc
+extension CellRotatedValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, CellRotated, $Out> {
+  CellRotatedCopyWith<$R, CellRotated, $Out> get $asCellRotated =>
+      $base.as((v, t, t2) => _CellRotatedCopyWithImpl<$R, $Out>(v, t, t2));
+}
+
+/// @nodoc
+abstract class CellRotatedCopyWith<$R, $In extends CellRotated, $Out>
+    implements HybridWorldEventCopyWith<$R, $In, $Out> {
+  GlobalVectorDefinitionCopyWith<
+    $R,
+    GlobalVectorDefinition,
+    GlobalVectorDefinition
+  >
+  get cell;
+  @override
+  $R call({GlobalVectorDefinition? cell, int? quarterTurns});
+  CellRotatedCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
+}
+
+/// @nodoc
+class _CellRotatedCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, CellRotated, $Out>
+    implements CellRotatedCopyWith<$R, CellRotated, $Out> {
+  _CellRotatedCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<CellRotated> $mapper =
+      CellRotatedMapper.ensureInitialized();
+  @override
+  GlobalVectorDefinitionCopyWith<
+    $R,
+    GlobalVectorDefinition,
+    GlobalVectorDefinition
+  >
+  get cell => $value.cell.copyWith.$chain((v) => call(cell: v));
+  @override
+  $R call({GlobalVectorDefinition? cell, int? quarterTurns}) => $apply(
+    FieldCopyWithData({
+      if (cell != null) #cell: cell,
+      if (quarterTurns != null) #quarterTurns: quarterTurns,
+    }),
+  );
+  @override
+  CellRotated $make(CopyWithData data) => CellRotated(
+    data.get(#cell, or: $value.cell),
+    quarterTurns: data.get(#quarterTurns, or: $value.quarterTurns),
+  );
+
+  @override
+  CellRotatedCopyWith<$R2, CellRotated, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) => _CellRotatedCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
+/// @nodoc
 class ObjectIndexChangedMapper extends SubClassMapperBase<ObjectIndexChanged> {
   ObjectIndexChangedMapper._();
 
@@ -7337,7 +7500,7 @@ class CellMergeStrategyChangedMapper
       );
       HybridWorldEventMapper.ensureInitialized().addSubMapper(_instance!);
       GlobalVectorDefinitionMapper.ensureInitialized();
-      CellMergeStrategyMapper.ensureInitialized();
+      LayoutCellMergeStrategyMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -7348,10 +7511,10 @@ class CellMergeStrategyChangedMapper
   static GlobalVectorDefinition _$cell(CellMergeStrategyChanged v) => v.cell;
   static const Field<CellMergeStrategyChanged, GlobalVectorDefinition> _f$cell =
       Field('cell', _$cell);
-  static CellMergeStrategy? _$strategy(CellMergeStrategyChanged v) =>
+  static LayoutCellMergeStrategy? _$strategy(CellMergeStrategyChanged v) =>
       v.strategy;
-  static const Field<CellMergeStrategyChanged, CellMergeStrategy> _f$strategy =
-      Field('strategy', _$strategy);
+  static const Field<CellMergeStrategyChanged, LayoutCellMergeStrategy>
+  _f$strategy = Field('strategy', _$strategy);
   static int _$span(CellMergeStrategyChanged v) => v.span;
   static const Field<CellMergeStrategyChanged, int> _f$span = Field(
     'span',
@@ -7462,12 +7625,16 @@ abstract class CellMergeStrategyChangedCopyWith<
     GlobalVectorDefinition
   >
   get cell;
-  CellMergeStrategyCopyWith<$R, CellMergeStrategy, CellMergeStrategy>?
+  LayoutCellMergeStrategyCopyWith<
+    $R,
+    LayoutCellMergeStrategy,
+    LayoutCellMergeStrategy
+  >?
   get strategy;
   @override
   $R call({
     GlobalVectorDefinition? cell,
-    CellMergeStrategy? strategy,
+    LayoutCellMergeStrategy? strategy,
     int? span,
   });
   CellMergeStrategyChangedCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
@@ -7493,7 +7660,11 @@ class _CellMergeStrategyChangedCopyWithImpl<$R, $Out>
   >
   get cell => $value.cell.copyWith.$chain((v) => call(cell: v));
   @override
-  CellMergeStrategyCopyWith<$R, CellMergeStrategy, CellMergeStrategy>?
+  LayoutCellMergeStrategyCopyWith<
+    $R,
+    LayoutCellMergeStrategy,
+    LayoutCellMergeStrategy
+  >?
   get strategy => $value.strategy?.copyWith.$chain((v) => call(strategy: v));
   @override
   $R call({

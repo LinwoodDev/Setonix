@@ -348,6 +348,8 @@ class BoardHintsMapper extends ClassMapperBase<BoardHints> {
   static BoardHintsMapper ensureInitialized() {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = BoardHintsMapper._());
+      GameTableMapper.ensureInitialized();
+      StackedCellMergeStrategyMapper.ensureInitialized();
     }
     return _instance!;
   }
@@ -369,6 +371,18 @@ class BoardHintsMapper extends ClassMapperBase<BoardHints> {
     opt: true,
     def: const [],
   );
+  static GameTable? _$view(BoardHints v) => v.view;
+  static const Field<BoardHints, GameTable> _f$view = Field(
+    'view',
+    _$view,
+    opt: true,
+  );
+  static StackedCellMergeStrategy? _$stacks(BoardHints v) => v.stacks;
+  static const Field<BoardHints, StackedCellMergeStrategy> _f$stacks = Field(
+    'stacks',
+    _$stacks,
+    opt: true,
+  );
   static List<List<int>>? _$moves(BoardHints v) => v.moves;
   static const Field<BoardHints, List<List<int>>> _f$moves = Field(
     'moves',
@@ -387,14 +401,20 @@ class BoardHintsMapper extends ClassMapperBase<BoardHints> {
   final MappableFields<BoardHints> fields = const {
     #table: _f$table,
     #names: _f$names,
+    #view: _f$view,
+    #stacks: _f$stacks,
     #moves: _f$moves,
     #markers: _f$markers,
   };
+  @override
+  final bool ignoreNull = true;
 
   static BoardHints _instantiate(DecodingData data) {
     return BoardHints(
       table: data.dec(_f$table),
       names: data.dec(_f$names),
+      view: data.dec(_f$view),
+      stacks: data.dec(_f$stacks),
       moves: data.dec(_f$moves),
       markers: data.dec(_f$markers),
     );
@@ -464,12 +484,21 @@ extension BoardHintsValueCopy<$R, $Out>
 abstract class BoardHintsCopyWith<$R, $In extends BoardHints, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
   ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>> get names;
+  GameTableCopyWith<$R, GameTable, GameTable>? get view;
+  StackedCellMergeStrategyCopyWith<
+    $R,
+    StackedCellMergeStrategy,
+    StackedCellMergeStrategy
+  >?
+  get stacks;
   ListCopyWith<$R, List<int>, ObjectCopyWith<$R, List<int>, List<int>>>?
   get moves;
   ListCopyWith<$R, int, ObjectCopyWith<$R, int, int>> get markers;
   $R call({
     String? table,
     List<String>? names,
+    GameTable? view,
+    StackedCellMergeStrategy? stacks,
     List<List<int>>? moves,
     List<int>? markers,
   });
@@ -493,6 +522,16 @@ class _BoardHintsCopyWithImpl<$R, $Out>
         (v) => call(names: v),
       );
   @override
+  GameTableCopyWith<$R, GameTable, GameTable>? get view =>
+      $value.view?.copyWith.$chain((v) => call(view: v));
+  @override
+  StackedCellMergeStrategyCopyWith<
+    $R,
+    StackedCellMergeStrategy,
+    StackedCellMergeStrategy
+  >?
+  get stacks => $value.stacks?.copyWith.$chain((v) => call(stacks: v));
+  @override
   ListCopyWith<$R, List<int>, ObjectCopyWith<$R, List<int>, List<int>>>?
   get moves => $value.moves != null
       ? ListCopyWith(
@@ -512,12 +551,16 @@ class _BoardHintsCopyWithImpl<$R, $Out>
   $R call({
     String? table,
     List<String>? names,
+    Object? view = $none,
+    Object? stacks = $none,
     Object? moves = $none,
     List<int>? markers,
   }) => $apply(
     FieldCopyWithData({
       if (table != null) #table: table,
       if (names != null) #names: names,
+      if (view != $none) #view: view,
+      if (stacks != $none) #stacks: stacks,
       if (moves != $none) #moves: moves,
       if (markers != null) #markers: markers,
     }),
@@ -526,6 +569,8 @@ class _BoardHintsCopyWithImpl<$R, $Out>
   BoardHints $make(CopyWithData data) => BoardHints(
     table: data.get(#table, or: $value.table),
     names: data.get(#names, or: $value.names),
+    view: data.get(#view, or: $value.view),
+    stacks: data.get(#stacks, or: $value.stacks),
     moves: data.get(#moves, or: $value.moves),
     markers: data.get(#markers, or: $value.markers),
   );

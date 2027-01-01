@@ -51,7 +51,7 @@ final class ClientWorldState with ClientWorldStateMappable {
   Iterable<MapEntry<String, SetonixData>> get packs =>
       assetManager.packs.where((e) => world.info.packs.contains(e.key));
 
-  GameTable get table => world.table;
+  GameTable get table => world.visibleTable;
   String get tableName => world.tableName;
   GameInfo get info => world.info;
   Map<String, Set<int>> get teamMembers => world.teamMembers;
@@ -64,15 +64,6 @@ final class ClientWorldState with ClientWorldStateMappable {
   String? get name => world.name;
   FileMetadata get metadata => world.metadata;
   SetonixData get data => world.data;
-
-  int calculateLocalSpan(
-    VectorDefinition start,
-    CellMergeDirection direction,
-  ) => world.calculateLocalSpan(start, direction);
-  int calculateSpan(
-    GlobalVectorDefinition start,
-    CellMergeDirection direction,
-  ) => world.calculateSpan(start, direction);
 
   VectorDefinition getLocalParentCell(VectorDefinition position) =>
       world.getLocalParentCell(position);

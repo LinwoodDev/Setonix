@@ -20,6 +20,53 @@ class _Network extends NetworkService {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('directory status and thumbnails contact the listed host', () async {
+    final server = BrowsedGameServer(address: 'play.example.org');
+    final list = Uri.parse('https://lists.example.org/servers.json');
+    SharedPreferences.setMockInitialValues({
+      'serverList': [list.toString()],
+    });
+    final settings = SettingsCubit(await SharedPreferences.getInstance());
+    final network = NetworkService(settings);
+    addTearDown(() async {
+      network.dispose();
+      await settings.close();
+    });
+    final requests = <(Uri, String?)>[];
+    await http.runWithClient(
+      () async {
+        final servers = await network
+            .fetchServersWithProperties(local: false)
+            .last;
+        expect(servers[server]?.description, 'Ready');
+        expect(
+          await network.fetchThumbnail(server),
+          MockClient.pngResponse().bodyBytes,
+        );
+      },
+      () => MockClient((request) async {
+        if (request.url == list) {
+          return http.Response(
+            jsonEncode({
+              'servers': [server.toMap()],
+            }),
+            200,
+          );
+        }
+        final method = request.headers['X-Setonix-Method'];
+        expect(request.headers, isNot(contains(HttpHeaders.contentTypeHeader)));
+        requests.add((request.url, method));
+        if (method == kThumbnailMethod) return MockClient.pngResponse();
+        return http.Response(
+          const GameProperty(description: 'Ready').toJson(),
+          200,
+        );
+      }),
+    );
+    final target = Uri.parse('https://play.example.org:$kDefaultPort');
+    expect(requests, [(target, kInfoMethod), (target, kThumbnailMethod)]);
+  });
+
   test('LAN servers on one host survive settings changes and expire', () async {
     SharedPreferences.setMockInitialValues({});
     final settings = SettingsCubit(await SharedPreferences.getInstance());

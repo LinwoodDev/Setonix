@@ -79,10 +79,11 @@ final class PluginSystem {
     AssetManager assetManager,
     ItemLocation location, [
     String name = 'game',
+    List<String> libraries = const [],
   ]) async {
     final data = assetManager
         .getPack(location.namespace)
-        ?.getScript(location.id);
+        ?.getScriptSource(location.id, libraries: libraries);
     if (data == null) return null;
     try {
       return await registerLuauPlugin(
@@ -113,7 +114,12 @@ final class PluginSystem {
     if (script == null || script.isEmpty) return null;
     final scriptLocation = ItemLocation.fromString(script, location.namespace);
     try {
-      return await loadLuaPluginFromLocation(assetManager, scriptLocation);
+      return await loadLuaPluginFromLocation(
+        assetManager,
+        scriptLocation,
+        'game',
+        gameMode.libraries,
+      );
     } catch (error, stackTrace) {
       Error.throwWithStackTrace(
         Exception(

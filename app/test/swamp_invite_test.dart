@@ -18,6 +18,13 @@ void main() {
     'swamp+wss://example.org/relay?space=1#AQID:${encodeRoomCode(key)}',
   );
 
+  test('shared direct addresses preserve explicit ports', () {
+    for (final address in ['127.0.0.1:28006', 'https://example.org:443']) {
+      final shared = getConnectUri(address).toString();
+      expect(gameServerAddress(shared, true), gameServerAddress(address, true));
+    }
+  });
+
   test('raw and shared links preserve the Swamp scheme, port and key', () {
     for (final uri in [
       invite,

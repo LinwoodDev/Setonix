@@ -144,10 +144,7 @@ class NetworkService {
     address = _httpAddress(address);
     final response = await http.get(
       address,
-      headers: {
-        HttpHeaders.contentTypeHeader: 'application/json',
-        'X-Setonix-Method': kInfoMethod,
-      },
+      headers: {'X-Setonix-Method': kInfoMethod},
     );
     if (response.statusCode != HttpStatus.ok) {
       throw HttpException(
@@ -162,8 +159,8 @@ class NetworkService {
   Future<GameProperty?> fetchInfo(Uri address) async {
     if (isSwampAddress(address)) return null;
     try {
-      return await fetchRequiredInfo(address);
-    } catch (_) {
+      return await fetchRequiredInfo(address).timeout(kTimeoutDelay);
+    } on Exception {
       return null;
     }
   }
@@ -173,47 +170,23 @@ class NetworkService {
       return fetchThumbnailUrl(Uri.parse(server.thumbnail));
     }
     try {
-      final client = http.Client();
-      try {
-        final request = http.Request(
-          'GET',
-          buildServerAddress(
-            Uri.parse(server.address),
-            server.secure,
-            webSockets: false,
-          ),
-        )..headers['X-Setonix-Method'] = kThumbnailMethod;
-        final response = await client.send(request);
-        if (response.statusCode != HttpStatus.ok) return null;
-        final contentType = response.headers[HttpHeaders.contentTypeHeader]
-            ?.split(';')
-            .first;
-        if (!kAllowedThumbnailContentTypes.contains(contentType)) return null;
-        final contentLength = response.contentLength;
-        if (contentLength != null && contentLength > kMaxThumbnailSize) {
-          return null;
-        }
-        final builder = BytesBuilder(copy: false);
-        var length = 0;
-        await for (final chunk in response.stream) {
-          length += chunk.length;
-          if (length > kMaxThumbnailSize) return null;
-          builder.add(chunk);
-        }
-        return builder.takeBytes();
-      } finally {
-        client.close();
-      }
-    } catch (_) {
+      return await _fetchThumbnail(
+        gameServerAddress(server.address, server.secure, webSockets: false),
+        fromServer: true,
+      ).timeout(kTimeoutDelay);
+    } on Exception {
       return null;
     }
   }
 
-  Future<Uint8List?> fetchThumbnailUrl(Uri uri) async {
+  Future<Uint8List?> fetchThumbnailUrl(Uri uri) => _fetchThumbnail(uri);
+
+  Future<Uint8List?> _fetchThumbnail(Uri uri, {bool fromServer = false}) async {
     try {
       final client = http.Client();
       try {
         final request = http.Request('GET', uri);
+        if (fromServer) request.headers['X-Setonix-Method'] = kThumbnailMethod;
         final response = await client.send(request);
         if (response.statusCode != HttpStatus.ok) return null;
         final contentType = response.headers[HttpHeaders.contentTypeHeader]

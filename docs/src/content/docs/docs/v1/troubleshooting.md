@@ -11,7 +11,7 @@ For remote connections, check the firewall, router, or reverse proxy. An HTTPS w
 
 ## Protocol unavailable or protocol mismatch
 
-Update the client and server to compatible builds. Older servers may not advertise a protocol version at all. App versions and protocol versions are distinct; the connection error lists supported protocols when available.
+Update the client and server to compatible builds. Cell rotation and private board views require protocol 2 on both ends. Older servers may not advertise a protocol version at all. The connection error lists supported protocols when available.
 
 ## Authentication fails
 

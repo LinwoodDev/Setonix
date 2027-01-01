@@ -5,20 +5,27 @@ import 'package:setonix_plugin/setonix_plugin.dart';
 
 /// Exercises the real Luau VM while optionally delaying its board projection.
 class ScriptGame implements PluginServerInterface, ServerInterface {
+  WorldState sharedState;
   @override
-  WorldState state;
+  WorldState get state {
+    final visible = toolbars[sharedState.id]?.boardHints?.view;
+    return visible == null ? sharedState : sharedState.copyWith(table: visible);
+  }
+
+  set state(WorldState value) => sharedState = value;
   @override
   final List<int> players;
   final bool queued;
   final pending = <(PlayableWorldEvent, int)>[];
   final states = <String, String>{};
   final toolbars = <int, GameToolbar>{};
+  final notes = <int, Map<String, String>>{};
   final sent = <PlayableWorldEvent>[];
   late RustSetonixPlugin plugin;
 
   ScriptGame({List<int>? ids, this.queued = false, WorldState? initial})
     : players = ids ?? [1, 2],
-      state = initial ?? WorldState(data: SetonixData.empty());
+      sharedState = initial ?? WorldState(data: SetonixData.empty());
 
   static Future<ScriptGame> load(
     String code, {
@@ -110,10 +117,17 @@ class ScriptGame implements PluginServerInterface, ServerInterface {
 
   void apply(PlayableWorldEvent event, int target) {
     if (event is ToolbarUpdated) {
+      if (target == 0) toolbars.clear();
       toolbars[target] = event.toolbar;
+    } else if (event is NoteChanged && target != 0) {
+      (notes[target] ??= {})[event.name] = event.content;
     } else if (event is ServerWorldEvent && event is! MessageSent) {
-      final result = processServerEvent(event, state, signature: const []);
-      if (result.state != null) state = result.state!;
+      final result = processServerEvent(
+        event,
+        sharedState,
+        signature: const [],
+      );
+      if (result.state != null) sharedState = result.state!;
     }
   }
 

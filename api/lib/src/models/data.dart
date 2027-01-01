@@ -341,7 +341,9 @@ class SetonixData extends ArchiveData<SetonixData> {
   SetonixData removeTexture(String texture) =>
       removeAsset('$kPackTexturesPath/$texture');
 
-  Iterable<String> getScripts() => getAssets(kPackScriptsPath, false);
+  // ZIP directory entries otherwise appear as an empty choice in the editor.
+  Iterable<String> getScripts() =>
+      getAssets(kPackScriptsPath, false).where((id) => id.isNotEmpty);
 
   String? getScript(String id) {
     final data = getAsset('$kPackScriptsPath/$id');
@@ -349,12 +351,35 @@ class SetonixData extends ArchiveData<SetonixData> {
     return utf8.decode(data);
   }
 
+  /// Builds one Luau chunk so the main script can use locals from its libraries.
+  String? getScriptSource(String id, {List<String> libraries = const []}) {
+    final main = getScript(id);
+    if (main == null || libraries.isEmpty) return main;
+    final included = {id};
+    final source = StringBuffer();
+    for (final name in libraries) {
+      if (name.contains(RegExp(r'[:/\\]')) ||
+          !(name.endsWith('.lua') || name.endsWith('.luau')) ||
+          !included.add(name)) {
+        throw FormatException('Invalid or repeated script library "$name"');
+      }
+      final library = getScript(name);
+      if (library == null) {
+        throw FormatException('Missing script library "$name"');
+      }
+      source.writeln(library);
+    }
+    source.write(main);
+    return source.toString();
+  }
+
   SetonixData setScript(String id, String content) =>
       setAsset('$kPackScriptsPath/$id', utf8.encode(content));
 
   SetonixData removeScript(String id) => removeAsset('$kPackScriptsPath/$id');
 
-  Iterable<String> getModes() => getAssets(kPackModesPath, true);
+  Iterable<String> getModes() =>
+      getAssets(kPackModesPath, true).where((id) => id.isNotEmpty);
 
   GameMode? getMode(String id) {
     try {

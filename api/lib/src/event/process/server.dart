@@ -9,15 +9,6 @@ bool _containsCell(WorldState state, String table, VectorDefinition cell) =>
 bool _hasTable(WorldState state, String table) =>
     table == state.tableName || state.data.getTable(table) != null;
 
-bool _canMerge(WorldState state, CellMergeStrategyChanged event) {
-  final table = state.getTableOrDefault(event.cell.table);
-  final strategy = event.strategy;
-  if (strategy is! LayoutCellMergeStrategy) {
-    return table.containsCell(event.cell.position);
-  }
-  return table.canMerge(event.cell.position, strategy.direction, event.span);
-}
-
 bool isValidServerEvent(ServerWorldEvent event, WorldState state) =>
     switch (event) {
       WorldInitialized() =>
@@ -57,6 +48,8 @@ bool isValidServerEvent(ServerWorldEvent event, WorldState state) =>
                     1,
               ),
             ),
+      CellRotated() => event.isValidFor(state),
+      ObjectsRemoved() => event.isValidFor(state),
       CellHideChanged() =>
         _containsCell(state, event.cell.table, event.cell.position) &&
             (event.object?.inRange(
@@ -80,10 +73,7 @@ bool isValidServerEvent(ServerWorldEvent event, WorldState state) =>
                   1,
             ) &&
             _containsCell(state, event.cell.table, event.cell.position),
-      CellMergeStrategyChanged() =>
-        event.span > 0 &&
-            event.span <= GameTable.maxMergeSpan &&
-            _canMerge(state, event),
+      CellMergeStrategyChanged() => event.isValidFor(state),
       TableBoundsChanged() => _hasTable(state, event.table),
       ObjectsChanged() => _containsCell(
         state,
@@ -158,6 +148,23 @@ class ServerProcessed {
   ServerProcessed(this.state, [this.responses = const []]);
 }
 
+ServerProcessed _updateCell(
+  WorldState state,
+  GlobalVectorDefinition cell,
+  TableCell Function(TableCell) update,
+) => ServerProcessed(
+  state.mapTableOrDefault(cell.table, (table) {
+    final changed = update(table.getCell(cell.position));
+    final cells = Map.of(table.cells);
+    if (changed.isEmpty) {
+      cells.remove(cell.position);
+    } else {
+      cells[cell.position] = changed;
+    }
+    return table.copyWith.cellsBox(content: cells);
+  }),
+);
+
 ServerProcessed processServerEvent(
   ServerWorldEvent event,
   WorldState state, {
@@ -227,21 +234,18 @@ ServerProcessed processServerEvent(
       }
       return ServerProcessed(state.copyWith(gameRoleMembers: members));
     case ObjectsChanged():
-      return ServerProcessed(
-        state.mapTableOrDefault(event.cell.table, (table) {
-          final cell = table.cells[event.cell.position] ?? TableCell();
-          final newCell = cell.copyWith(objects: event.objects);
-          if (newCell.isEmpty) {
-            return table.copyWith.cellsBox(
-              content: Map<VectorDefinition, TableCell>.from(table.cells)
-                ..remove(event.cell.position),
-            );
-          }
-          return table.copyWith.cellsBox(
-            content: Map<VectorDefinition, TableCell>.from(table.cells)
-              ..[event.cell.position] = newCell,
-          );
-        }),
+      return _updateCell(
+        state,
+        event.cell,
+        (cell) => cell.copyWith(objects: event.objects),
+      );
+    case CellRotated():
+      final turns = event.quarterTurns % 4;
+      if (turns == 0) return ServerProcessed(state);
+      return _updateCell(
+        state,
+        event.cell,
+        (cell) => cell.copyWith(quarterTurns: (cell.quarterTurns + turns) % 4),
       );
     case CellShuffled(positions: final positions):
       return ServerProcessed(
@@ -335,34 +339,16 @@ ServerProcessed processServerEvent(
         }),
       );
     case ObjectsRemoved():
-      return ServerProcessed(
-        state.mapTableOrDefault(event.cell.table, (table) {
-          final cell = table.cells[event.cell.position] ?? TableCell();
-          final objectIndex = event.objects;
-          var newCell = cell;
-          if (objectIndex != null) {
-            final objects = List<GameObject>.from(cell.objects);
-            final indexes = objectIndex.toList()
-              ..sort((a, b) => b.compareTo(a));
-            for (final index in indexes) {
-              objects.removeAt(index);
-            }
-            newCell = cell.copyWith();
-          } else {
-            newCell = cell.copyWith(objects: []);
-          }
-          if (newCell.isEmpty) {
-            return table.copyWith.cellsBox(
-              content: Map<VectorDefinition, TableCell>.from(table.cells)
-                ..remove(event.cell.position),
-            );
-          }
-          return table.copyWith.cellsBox(
-            content: Map<VectorDefinition, TableCell>.from(table.cells)
-              ..[event.cell.position] = newCell,
-          );
-        }),
-      );
+      final removed = event.objects?.toSet();
+      return _updateCell(state, event.cell, (cell) {
+        return cell.copyWith(
+          objects: [
+            if (removed != null)
+              for (final (index, object) in cell.objects.indexed)
+                if (!removed.contains(index)) object,
+          ],
+        );
+      });
     case ObjectIndexChanged():
       return ServerProcessed(
         state.mapTableOrDefault(event.cell.table, (table) {
@@ -407,85 +393,11 @@ ServerProcessed processServerEvent(
       );
     case CellMergeStrategyChanged():
       return ServerProcessed(
-        state.mapTableOrDefault(event.cell.table, (table) {
-          final cell = table.getCell(event.cell.position);
-          final cells = Map<VectorDefinition, TableCell>.from(table.cells);
-
-          CellMergeDirection? getDirection(CellMergeStrategy? strategy) {
-            if (strategy is LayoutCellMergeStrategy) return strategy.direction;
-            return null;
-          }
-
-          // Cleanup old neighbors
-          final oldCell = cells[event.cell.position];
-          final oldStrategy = oldCell?.merge;
-          final oldDirection = getDirection(oldStrategy);
-          if (oldDirection != null) {
-            final oldSpan = table.calculateSpan(
-              event.cell.position,
-              oldDirection,
-            );
-            if (oldSpan > 1) {
-              var current = event.cell.position;
-              for (var i = 1; i < oldSpan; i++) {
-                current = oldDirection == CellMergeDirection.horizontal
-                    ? VectorDefinition(current.x + 1, current.y)
-                    : VectorDefinition(current.x, current.y + 1);
-
-                final neighbor = cells[current] ?? TableCell();
-                if (neighbor.merge is MergedCellStrategy &&
-                    (neighbor.merge as MergedCellStrategy).direction ==
-                        oldDirection) {
-                  final updatedNeighbor = neighbor.copyWith(merge: null);
-                  if (updatedNeighbor.isEmpty) {
-                    cells.remove(current);
-                  } else {
-                    cells[current] = updatedNeighbor;
-                  }
-                }
-              }
-            }
-          }
-
-          // Update target cell
-          var newCell = cell.copyWith(merge: event.strategy);
-
-          // Expand new neighbors
-
-          final strategy = event.strategy;
-
-          final span = event.span;
-
-          if (strategy != null) {
-            final direction = getDirection(strategy);
-
-            if (direction != null) {
-              var current = event.cell.position;
-              final allObjects = (cells[current] ?? TableCell()).objects
-                  .toList();
-
-              for (var i = 1; i < span; i++) {
-                current = direction == CellMergeDirection.horizontal
-                    ? VectorDefinition(current.x + 1, current.y)
-                    : VectorDefinition(current.x, current.y + 1);
-
-                final neighbor = cells[current] ?? TableCell();
-                if (neighbor.objects.isNotEmpty) {
-                  allObjects.addAll(neighbor.objects);
-                }
-
-                cells[current] = neighbor.copyWith(
-                  merge: MergedCellStrategy(direction),
-                  objects: [],
-                );
-              }
-              newCell = newCell.copyWith(objects: allObjects);
-            }
-          }
-          cells[event.cell.position] = newCell;
-
-          return table.copyWith.cellsBox(content: cells);
-        }),
+        state.mapTableOrDefault(
+          event.cell.table,
+          (table) =>
+              table.withMerge(event.cell.position, event.strategy, event.span),
+        ),
       );
     case MetadataChanged():
       return ServerProcessed(state.copyWith(metadata: event.metadata));

@@ -1,5 +1,7 @@
 import 'package:dart_mappable/dart_mappable.dart';
 
+import 'cell.dart';
+import 'table.dart';
 import 'vector.dart';
 
 part "toolbar.mapper.dart";
@@ -18,10 +20,18 @@ final class GameToolbar with GameToolbarMappable {
 }
 
 /// Per-player data for one table. Marker names refer to styles in the pack.
-@MappableClass()
+@MappableClass(ignoreNull: true)
 final class BoardHints with BoardHintsMappable {
   final String table;
   final List<String> names;
+
+  /// Optional private projection for this recipient. The shared table stays
+  /// authoritative for snapshots, saves and validating move origins.
+  final GameTable? view;
+
+  /// Consecutive rows to overlap visually. Each card keeps its own address
+  /// for input, legal moves, save files and network validation.
+  final StackedCellMergeStrategy? stacks;
 
   /// Each row starts with source x, y and object index, followed by target
   /// triples (x, y, marker index). Null allows free play, [] locks all moves.
@@ -31,6 +41,8 @@ final class BoardHints with BoardHintsMappable {
   const BoardHints({
     this.table = '',
     this.names = const [],
+    this.view,
+    this.stacks,
     this.moves,
     this.markers = const [],
   });

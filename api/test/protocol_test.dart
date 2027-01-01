@@ -27,6 +27,14 @@ void main() {
   );
 
   group('Setonix protocol', () {
+    test('a peer without cell rotation cannot join the new protocol', () {
+      const current = GameProperty(
+        protocolVersions: kSetonixServerProtocolVersions,
+      );
+      expect(current.supportsProtocol([1]), isFalse);
+      expect(current.requireProtocol(), kSetonixProtocolVersion);
+    });
+
     test('adds and replaces the protocol query parameter', () {
       final address = Uri.parse('wss://example.com/game?world=main');
 

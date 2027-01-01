@@ -82,6 +82,7 @@ class GameModeMapper extends ClassMapperBase<GameMode> {
   static GameModeMapper ensureInitialized() {
     if (_instance == null) {
       MapperContainer.globals.use(_instance = GameModeMapper._());
+      ModePlayersMapper.ensureInitialized();
       MarkerLayerMapper.ensureInitialized();
       GameTableMapper.ensureInitialized();
       GameTeamMapper.ensureInitialized();
@@ -98,10 +99,23 @@ class GameModeMapper extends ClassMapperBase<GameMode> {
     _$script,
     opt: true,
   );
+  static List<String> _$libraries(GameMode v) => v.libraries;
+  static const Field<GameMode, List<String>> _f$libraries = Field(
+    'libraries',
+    _$libraries,
+    opt: true,
+    def: const [],
+  );
   static String? _$preview(GameMode v) => v.preview;
   static const Field<GameMode, String> _f$preview = Field(
     'preview',
     _$preview,
+    opt: true,
+  );
+  static ModePlayers? _$players(GameMode v) => v.players;
+  static const Field<GameMode, ModePlayers> _f$players = Field(
+    'players',
+    _$players,
     opt: true,
   );
   static Map<String, List<MarkerLayer>> _$markers(GameMode v) => v.markers;
@@ -125,7 +139,9 @@ class GameModeMapper extends ClassMapperBase<GameMode> {
   @override
   final MappableFields<GameMode> fields = const {
     #script: _f$script,
+    #libraries: _f$libraries,
     #preview: _f$preview,
+    #players: _f$players,
     #markers: _f$markers,
     #tables: _f$tables,
     #teams: _f$teams,
@@ -134,7 +150,9 @@ class GameModeMapper extends ClassMapperBase<GameMode> {
   static GameMode _instantiate(DecodingData data) {
     return GameMode(
       script: data.dec(_f$script),
+      libraries: data.dec(_f$libraries),
       preview: data.dec(_f$preview),
+      players: data.dec(_f$players),
       markers: data.dec(_f$markers),
       tables: data.dec(_f$tables),
       teams: data.dec(_f$teams),
@@ -201,6 +219,8 @@ extension GameModeValueCopy<$R, $Out> on ObjectCopyWith<$R, GameMode, $Out> {
 /// @nodoc
 abstract class GameModeCopyWith<$R, $In extends GameMode, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
+  ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>> get libraries;
+  ModePlayersCopyWith<$R, ModePlayers, ModePlayers>? get players;
   MapCopyWith<
     $R,
     String,
@@ -219,7 +239,9 @@ abstract class GameModeCopyWith<$R, $In extends GameMode, $Out>
   get teams;
   $R call({
     String? script,
+    List<String>? libraries,
     String? preview,
+    ModePlayers? players,
     Map<String, List<MarkerLayer>>? markers,
     Map<String, GameTable>? tables,
     Map<String, GameTeam>? teams,
@@ -236,6 +258,16 @@ class _GameModeCopyWithImpl<$R, $Out>
   @override
   late final ClassMapperBase<GameMode> $mapper =
       GameModeMapper.ensureInitialized();
+  @override
+  ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>> get libraries =>
+      ListCopyWith(
+        $value.libraries,
+        (v, t) => ObjectCopyWith(v, $identity, t),
+        (v) => call(libraries: v),
+      );
+  @override
+  ModePlayersCopyWith<$R, ModePlayers, ModePlayers>? get players =>
+      $value.players?.copyWith.$chain((v) => call(players: v));
   @override
   MapCopyWith<
     $R,
@@ -270,14 +302,18 @@ class _GameModeCopyWithImpl<$R, $Out>
   @override
   $R call({
     Object? script = $none,
+    List<String>? libraries,
     Object? preview = $none,
+    Object? players = $none,
     Map<String, List<MarkerLayer>>? markers,
     Map<String, GameTable>? tables,
     Map<String, GameTeam>? teams,
   }) => $apply(
     FieldCopyWithData({
       if (script != $none) #script: script,
+      if (libraries != null) #libraries: libraries,
       if (preview != $none) #preview: preview,
+      if (players != $none) #players: players,
       if (markers != null) #markers: markers,
       if (tables != null) #tables: tables,
       if (teams != null) #teams: teams,
@@ -286,7 +322,9 @@ class _GameModeCopyWithImpl<$R, $Out>
   @override
   GameMode $make(CopyWithData data) => GameMode(
     script: data.get(#script, or: $value.script),
+    libraries: data.get(#libraries, or: $value.libraries),
     preview: data.get(#preview, or: $value.preview),
+    players: data.get(#players, or: $value.players),
     markers: data.get(#markers, or: $value.markers),
     tables: data.get(#tables, or: $value.tables),
     teams: data.get(#teams, or: $value.teams),
@@ -296,6 +334,149 @@ class _GameModeCopyWithImpl<$R, $Out>
   GameModeCopyWith<$R2, GameMode, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   ) => _GameModeCopyWithImpl<$R2, $Out2>($value, $cast, t);
+}
+
+/// @nodoc
+class ModePlayersMapper extends ClassMapperBase<ModePlayers> {
+  ModePlayersMapper._();
+
+  static ModePlayersMapper? _instance;
+  static ModePlayersMapper ensureInitialized() {
+    if (_instance == null) {
+      MapperContainer.globals.use(_instance = ModePlayersMapper._());
+    }
+    return _instance!;
+  }
+
+  @override
+  final String id = 'ModePlayers';
+
+  static int _$min(ModePlayers v) => v.min;
+  static const Field<ModePlayers, int> _f$min = Field('min', _$min);
+  static int? _$max(ModePlayers v) => v.max;
+  static const Field<ModePlayers, int> _f$max = Field('max', _$max, opt: true);
+  static int? _$recommended(ModePlayers v) => v.recommended;
+  static const Field<ModePlayers, int> _f$recommended = Field(
+    'recommended',
+    _$recommended,
+    opt: true,
+  );
+
+  @override
+  final MappableFields<ModePlayers> fields = const {
+    #min: _f$min,
+    #max: _f$max,
+    #recommended: _f$recommended,
+  };
+  @override
+  final bool ignoreNull = true;
+
+  @override
+  final MappingHook hook = const _PlayerCountHook();
+  static ModePlayers _instantiate(DecodingData data) {
+    return ModePlayers(
+      min: data.dec(_f$min),
+      max: data.dec(_f$max),
+      recommended: data.dec(_f$recommended),
+    );
+  }
+
+  @override
+  final Function instantiate = _instantiate;
+
+  static ModePlayers fromMap(Map<String, dynamic> map) {
+    return ensureInitialized().decodeMap<ModePlayers>(map);
+  }
+
+  static ModePlayers fromJson(String json) {
+    return ensureInitialized().decodeJson<ModePlayers>(json);
+  }
+}
+
+/// @nodoc
+mixin ModePlayersMappable {
+  String toJson() {
+    return ModePlayersMapper.ensureInitialized().encodeJson<ModePlayers>(
+      this as ModePlayers,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return ModePlayersMapper.ensureInitialized().encodeMap<ModePlayers>(
+      this as ModePlayers,
+    );
+  }
+
+  ModePlayersCopyWith<ModePlayers, ModePlayers, ModePlayers> get copyWith =>
+      _ModePlayersCopyWithImpl<ModePlayers, ModePlayers>(
+        this as ModePlayers,
+        $identity,
+        $identity,
+      );
+  @override
+  String toString() {
+    return ModePlayersMapper.ensureInitialized().stringifyValue(
+      this as ModePlayers,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return ModePlayersMapper.ensureInitialized().equalsValue(
+      this as ModePlayers,
+      other,
+    );
+  }
+
+  @override
+  int get hashCode {
+    return ModePlayersMapper.ensureInitialized().hashValue(this as ModePlayers);
+  }
+}
+
+/// @nodoc
+extension ModePlayersValueCopy<$R, $Out>
+    on ObjectCopyWith<$R, ModePlayers, $Out> {
+  ModePlayersCopyWith<$R, ModePlayers, $Out> get $asModePlayers =>
+      $base.as((v, t, t2) => _ModePlayersCopyWithImpl<$R, $Out>(v, t, t2));
+}
+
+/// @nodoc
+abstract class ModePlayersCopyWith<$R, $In extends ModePlayers, $Out>
+    implements ClassCopyWith<$R, $In, $Out> {
+  $R call({int? min, int? max, int? recommended});
+  ModePlayersCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
+}
+
+/// @nodoc
+class _ModePlayersCopyWithImpl<$R, $Out>
+    extends ClassCopyWithBase<$R, ModePlayers, $Out>
+    implements ModePlayersCopyWith<$R, ModePlayers, $Out> {
+  _ModePlayersCopyWithImpl(super.value, super.then, super.then2);
+
+  @override
+  late final ClassMapperBase<ModePlayers> $mapper =
+      ModePlayersMapper.ensureInitialized();
+  @override
+  $R call({int? min, Object? max = $none, Object? recommended = $none}) =>
+      $apply(
+        FieldCopyWithData({
+          if (min != null) #min: min,
+          if (max != $none) #max: max,
+          if (recommended != $none) #recommended: recommended,
+        }),
+      );
+  @override
+  ModePlayers $make(CopyWithData data) => ModePlayers(
+    min: data.get(#min, or: $value.min),
+    max: data.get(#max, or: $value.max),
+    recommended: data.get(#recommended, or: $value.recommended),
+  );
+
+  @override
+  ModePlayersCopyWith<$R2, ModePlayers, $Out2> $chain<$R2, $Out2>(
+    Then<$Out2, $R2> t,
+  ) => _ModePlayersCopyWithImpl<$R2, $Out2>($value, $cast, t);
 }
 
 /// @nodoc
