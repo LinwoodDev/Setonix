@@ -34,4 +34,13 @@ A background in `backgrounds/<id>.json` supplies a repeating table surface:
 
 Backgrounds use the same texture-region fields. `priority` defaults to `0` and controls drawing order. Select a background when creating a custom game or from the in-game Table controls. A mode can also set a background reference for each starting table.
 
+For a solid background, set `colors` to a single color. Two or more colors create a radial gradient from the center to the edges. An optional texture repeats over the colors. Use `#RRGGBB` or `#AARRGGBB`. The optional `dividerColor` draws a line between a stack layout's header and its piles.
+
+```json title="backgrounds/green.json"
+{
+  "colors": ["#19564A", "#103E38"],
+  "dividerColor": "#50CAE5CD"
+}
+```
+
 Keep artwork under `textures/`, and use paths relative to that folder. A background is a surface; a board is a tiled object arrangement on that surface.

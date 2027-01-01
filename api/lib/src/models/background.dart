@@ -10,10 +10,16 @@ class BackgroundDefinition extends VisualDefinition
     with BackgroundDefinitionMappable {
   final int priority;
 
+  /// A single fill color or radial stops from the center to the outer edge.
+  final List<String> colors;
+  final String? dividerColor;
+
   BackgroundDefinition({
     super.offset,
     super.size,
-    required super.texture,
+    super.texture = '',
+    this.colors = const [],
+    this.dividerColor,
     this.priority = 0,
   });
 }

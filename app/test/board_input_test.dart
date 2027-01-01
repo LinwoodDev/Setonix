@@ -190,6 +190,92 @@ void main() {
     },
   );
 
+  testWidgets('Klondike animates the camera only when piles need more space', (
+    tester,
+  ) async {
+    final board = await _openBoard(tester);
+    final camera = board.camera.viewfinder;
+    Future<void> showPile(int count) async {
+      final table =
+          const GameTable(
+            minCell: VectorDefinition.zero,
+            maxCell: VectorDefinition(6, 19),
+          ).copyWith.cellsBox(
+            content: {
+              for (var y = 1; y <= count; y++)
+                VectorDefinition(0, y): TableCell(
+                  objects: [GameObject(ItemLocation('core', 'cards'))],
+                ),
+            },
+          );
+      board.bloc.add(
+        ToolbarUpdated(
+          GameToolbar(
+            boardHints: BoardHints(
+              moves: const [],
+              view: table,
+              stacks: const StackedCellMergeStrategy(
+                firstRow: 1,
+                lastRow: 19,
+                visiblePercentage: 46,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      final layout = board.grid.layout!;
+      final last = layout.strips[VectorDefinition(0, count)]!;
+      expect(last.height, closeTo(128, 0.001));
+      expect(last.bottom, lessThanOrEqualTo(layout.bounds.bottom + 0.001));
+    }
+
+    await showPile(3);
+    final zoom = camera.zoom;
+    final position = camera.position.clone();
+    await tester.pump(const Duration(milliseconds: 200));
+    await showPile(7);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(camera.zoom, zoom);
+    expect(camera.position, position);
+    await showPile(13);
+    const middle = VectorDefinition(0, 7);
+    double checkHit() {
+      final card = board.grid.children.whereType<GameCell>().singleWhere(
+        (cell) => cell.definition == middle,
+      );
+      final center = card.exposedStrip!.center;
+      final point = card.position + Vector2(center.dx, center.dy);
+      final hits = board.grid.componentsAtPoint(point).whereType<GameCell>();
+      expect(hits.map((cell) => cell.definition), [middle]);
+      expect(card.exposedStrip!.height, closeTo(card.height * .46, .001));
+      return board.camera.localToGlobal(point).y;
+    }
+
+    await tester.pump(const Duration(milliseconds: 40));
+    final moving = checkHit();
+    final intermediate = camera.zoom;
+    expect(intermediate, lessThan(zoom));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(checkHit(), lessThan(moving));
+    final expanded = camera.zoom;
+    expect(expanded, lessThan(intermediate));
+    await showPile(1);
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(camera.zoom, inExclusiveRange(expanded, zoom));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(camera.zoom, zoom);
+    expect(camera.position, position);
+    board.setZoom(1.25);
+    await tester.pump(const Duration(milliseconds: 16));
+    final manual = camera.position.clone();
+    await showPile(13);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(camera.zoom, 1.25);
+    expect(camera.position, manual);
+  });
+
   testWidgets('fitted board stays in place when opening and closing the hand', (
     tester,
   ) async {

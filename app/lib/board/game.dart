@@ -14,7 +14,6 @@ import 'package:setonix/bloc/world/bloc.dart';
 import 'package:setonix/bloc/world/local.dart';
 import 'package:setonix/bloc/world/state.dart';
 import 'package:setonix/board/cell.dart';
-import 'package:setonix/board/background.dart';
 import 'package:setonix/board/grid.dart';
 import 'package:setonix/board/camera_bounds.dart';
 import 'package:setonix/board/hand/view.dart';
@@ -56,13 +55,6 @@ class BoardGame extends FlameGame
   }
 
   bool get hasMoveRules => hints?.moves != null;
-
-  bool get usesFelt =>
-      hints?.stacks != null && bloc.state.table.background == null;
-
-  @override
-  Color backgroundColor() =>
-      usesFelt ? GameBoardBackground.felt : super.backgroundColor();
 
   bool canDrag(VectorDefinition from, int index) =>
       preview?.awaitingUpdate != true && (hints?.canDrag(from, index) ?? true);
@@ -440,11 +432,24 @@ class BoardGame extends FlameGame
 
   Vector2 _currentCameraVelocity = Vector2.zero();
 
+  double get _topInset =>
+      hasMoveRules ||
+          bloc.state.world.toolbar.actions.any((action) => action.showInToolbar)
+      ? 80.0
+      : 0.0;
+
+  static const _stackBottomInset = 12.0;
+
+  Size get stackViewport {
+    final viewport = camera.viewport.virtualSize;
+    return Size(viewport.x, viewport.y - _topInset - _stackBottomInset);
+  }
+
   Rect? get boardBounds {
     final table = bloc.state.table;
     if (!table.isRestricted) return null;
-    final layout = grid.layout;
-    if (layout != null) return layout.bounds;
+    final stacks = grid.stackBounds;
+    if (stacks != null) return stacks;
     final minimum = table.minCell!;
     final maximum = table.maxCell!;
     return Rect.fromLTRB(
@@ -470,7 +475,7 @@ class BoardGame extends FlameGame
     // Selecting a cell must not change the scale or move the fitted board.
     final bottomInset = grid.layout == null || bloc.state.showHand
         ? _hand.height + 8.0
-        : 12.0;
+        : _stackBottomInset;
     final selected = bloc.state.showHand ? bloc.state.selectedCell : null;
     // At manual zoom or on an unbounded table, reveal the selected cell once
     // so the player can still pan freely while the hand is open.
@@ -495,10 +500,7 @@ class BoardGame extends FlameGame
 
     // Scripts can supply the bounds and the floating toolbar in separate frames.
     final viewport = camera.viewport.virtualSize;
-    final hasToolbar =
-        hasMoveRules ||
-        bloc.state.world.toolbar.actions.any((action) => action.showInToolbar);
-    final topInset = hasToolbar ? 80.0 : 0.0;
+    final topInset = _topInset;
     final availableHeight = viewport.y - topInset - bottomInset;
     // Keep cells at least 16 pixels wide to bound work on very large tables.
     final fit = math

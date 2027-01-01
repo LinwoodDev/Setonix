@@ -15,7 +15,6 @@ import 'package:setonix/bloc/multiplayer.dart';
 import 'package:setonix/bloc/settings.dart';
 import 'package:setonix/bloc/world/bloc.dart';
 import 'package:setonix/bloc/world/state.dart';
-import 'package:setonix/board/background.dart';
 import 'package:setonix/board/cell.dart';
 import 'package:setonix/board/game.dart';
 import 'package:setonix/helpers/asset.dart';
@@ -75,9 +74,10 @@ WorldState _withStackEdge(WorldState world, FigureEdge edge) =>
 Future<(_World, BoardGame, GlobalKey)> _renderBoard(
   WidgetTester tester,
   WorldState world,
-  _Assets assets,
-) async {
-  await tester.binding.setSurfaceSize(const Size(1100, 700));
+  _Assets assets, {
+  Size size = const Size(1100, 700),
+}) async {
+  await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
   SharedPreferences.setMockInitialValues({});
   final settings = SettingsCubit(await SharedPreferences.getInstance());
@@ -296,7 +296,7 @@ void main() {
         ),
       );
       final (_, game, key) = await _renderBoard(tester, world, assets);
-      expect(game.backgroundColor(), GameBoardBackground.felt);
+      expect(game.bloc.state.table.background, isNull);
       final boundary =
           key.currentContext!.findRenderObject() as RenderRepaintBoundary;
       final image = (await tester.runAsync(() => boundary.toImage()))!;
@@ -672,6 +672,142 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Klondike keeps ranks and suits selectable in long piles', (
+    tester,
+  ) async {
+    final assets = _Assets(
+      SetonixData.fromData(File('assets/pack.stnx').readAsBytesSync()),
+    );
+    final deck = ItemLocation('core', 'cards');
+    TableCell pile(String? face) => TableCell(
+      objects: [GameObject(deck, hidden: face == null, variation: face)],
+    );
+    const columns = <List<String?>>[
+      ['club-10', 'heart-9', 'club-8'],
+      [],
+      ['diamond-king', 'spade-queen'],
+      [
+        null,
+        null,
+        null,
+        'spade-king',
+        'diamond-queen',
+        'club-jack',
+        'heart-10',
+        'spade-9',
+        'heart-8',
+        'spade-7',
+        'diamond-6',
+        'spade-5',
+        'diamond-4',
+        'spade-3',
+        'diamond-2',
+      ],
+      [null, null, null, 'spade-4', 'heart-3', 'club-2', 'heart-ace'],
+      [null, null, null, 'diamond-8'],
+      [null, null, null, null, null, null, 'heart-10'],
+    ];
+    final table =
+        GameTable(
+          minCell: VectorDefinition.zero,
+          maxCell: const VectorDefinition(6, 19),
+          background: assets.pack.getMode('klondike')!.tables['']!.background,
+        ).copyWith.cellsBox(
+          content: {
+            VectorDefinition.zero: pile(null),
+            const VectorDefinition(1, 0): pile('heart-5'),
+            const VectorDefinition(3, 0): pile('heart-ace'),
+            const VectorDefinition(4, 0): pile('diamond'),
+            const VectorDefinition(5, 0): pile('club-3'),
+            const VectorDefinition(6, 0): pile('spade'),
+            for (final (x, column) in columns.indexed)
+              for (final (i, face) in column.indexed)
+                VectorDefinition(x, i + 1): pile(face),
+          },
+        );
+    final world = WorldState(
+      data: SetonixData.empty(),
+      table: table,
+      info: GameInfo(
+        packs: ['core'],
+        gameMode: ItemLocation('core', 'klondike'),
+      ),
+      toolbar: const GameToolbar(
+        editable: false,
+        boardHints: BoardHints(
+          stacks: StackedCellMergeStrategy(
+            firstRow: 1,
+            lastRow: 19,
+            visiblePercentage: 46,
+          ),
+          moves: [],
+        ),
+      ),
+    );
+    final (bloc, game, key) = await _renderBoard(
+      tester,
+      world,
+      assets,
+      size: const Size(945, 663),
+    );
+    final boundary =
+        key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final image = (await tester.runAsync(() => boundary.toImage()))!;
+    addTearDown(image.dispose);
+    final pixels = (await tester.runAsync(
+      () => image.toByteData(format: ui.ImageByteFormat.rawRgba),
+    ))!;
+    expect(pixels.getUint32(0), 0x103e38ff);
+    // Check each covered face in the longest column.
+    for (var row = 4; row < 15; row++) {
+      final address = VectorDefinition(3, row);
+      final cell = game.grid.children.whereType<GameCell>().singleWhere(
+        (c) => c.definition == address,
+      );
+      final strip = cell.exposedStrip!;
+      Offset screen(Offset point) => game.camera
+          .localToGlobal(cell.position + Vector2(point.dx, point.dy))
+          .toOffset();
+      final band = Rect.fromPoints(
+        screen(strip.topLeft),
+        screen(strip.bottomRight),
+      );
+      expect(band.height, greaterThan(28));
+      expect(band.height / band.width, closeTo(.46, .001));
+      // Both glyphs must have ink across several rows, clear of the border.
+      for (final (left, right) in [(7, 17), (18, 25)]) {
+        var inkRows = 0;
+        for (
+          var y = (band.top + band.height * .3).ceil();
+          y < band.top + band.height * .82;
+          y++
+        ) {
+          for (
+            var x = (band.left + band.width * left / 32).ceil();
+            x < band.left + band.width * right / 32;
+            x++
+          ) {
+            final index = 4 * (y * image.width + x);
+            if (pixels.getUint8(index + 1) < 105 &&
+                (pixels.getUint8(index) > 140) == row.isOdd) {
+              inkRows++;
+              break;
+            }
+          }
+        }
+        expect(
+          inkRows,
+          greaterThanOrEqualTo(9),
+          reason: 'Row $row glyph $left',
+        );
+      }
+      await tester.tapAt(screen(strip.center));
+      await tester.pump(kDoubleTapMinTime);
+      expect(bloc.inputs.whereType<CellSwitched>().last.cell, address);
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Klondike fans and overlapping runs keep their logical cells', (
     tester,
   ) async {
@@ -742,7 +878,7 @@ void main() {
       ),
     );
     final (bloc, game, _) = await _renderBoard(tester, world, assets);
-    expect(game.backgroundColor(), isNot(GameBoardBackground.felt));
+    expect(game.bloc.state.table.background, ItemLocation('core', 'grid'));
     GameCell cell(int x, int y) => game.grid.children
         .whereType<GameCell>()
         .singleWhere((c) => c.toDefinition() == VectorDefinition(x, y));

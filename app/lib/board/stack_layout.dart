@@ -39,8 +39,9 @@ class StackLayout {
   static StackLayout? build(
     GameTable table,
     StackedCellMergeStrategy? strategy,
-    Size size,
-  ) {
+    Size size, {
+    Size? viewport,
+  }) {
     final min = table.minCell;
     final max = table.maxCell;
     if (strategy == null || min == null || max == null) return null;
@@ -102,6 +103,19 @@ class StackLayout {
       }
     } else {
       final faceStep = percentage / 100;
+      // Leave room for ordinary deals, then grow the board without changing
+      // the pack's overlap or stretching the exposed artwork.
+      if (viewport != null && !viewport.isEmpty) {
+        final columns = max.x - min.x + 1;
+        final aspect = viewport.aspectRatio * size.height / size.width;
+        final length = strategy.horizontal
+            ? columns * aspect
+            : columns / aspect;
+        final footer = max.y > lastRow ? max.y - lastRow + gap : 0.0;
+        final available = length - (top - min.y) - footer - 1;
+        final maximum = (lastRow - firstRow) * math.max(faceStep, backStep);
+        bottom += math.min(maximum, math.max(columns * faceStep, available));
+      }
       for (var x = min.x; x <= max.x; x++) {
         final cards = groups[x] ?? [VectorDefinition(x, firstRow)];
         cards.sort((a, b) => a.y.compareTo(b.y));

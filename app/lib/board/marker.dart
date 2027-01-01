@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flame/sprite.dart';
 import 'package:flutter/painting.dart' show Alignment;
 import 'package:setonix/helpers/asset.dart';
+import 'package:setonix/helpers/pack_color.dart';
 import 'package:setonix_api/setonix_api.dart';
 
 /// Local marker styles and textures shared by every cell of a board.
@@ -85,12 +86,6 @@ class BoardMarkers {
     }
   }
 
-  static Color? _color(String? hex) {
-    if (hex == null || hex.length != 7 || !hex.startsWith('#')) return null;
-    final rgb = int.tryParse(hex.substring(1), radix: 16);
-    return rgb == null ? null : Color(0xFF000000 | rgb);
-  }
-
   /// Draws a single layer in cell-local coordinates, also used in previews.
   static void paintLayer(
     Canvas canvas,
@@ -109,7 +104,7 @@ class BoardMarkers {
     };
     final rect = alignmentFor(layer)
         .inscribe(extent * layer.scale.clamp(0.0, 1.0), Offset.zero & size);
-    final tint = _color(layer.color);
+    final tint = parsePackColor(layer.color);
     final color = tint ?? const Color(0xFF008C84);
     final opacity = layer.opacity.clamp(0.0, 1.0);
     final paint = Paint()..color = color.withValues(alpha: opacity);

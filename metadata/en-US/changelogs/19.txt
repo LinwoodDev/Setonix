@@ -5,6 +5,8 @@
 * Skip the name and description form when starting a quick game
 * Add cell rotation in free play
 * Replace the direction and reverse controls with a single stack edge selector
+* Keep ranks and suits visible in long stacks and ease the camera out when space runs low
+* Support solid colors and radial gradients in pack backgrounds
 * Add result dialogs with moves, elapsed time and applicable scores to all 33 games
 * Fix card selections staying highlighted after a move
 * Fit the board to the screen at startup and keep zoom steady when opening your hand

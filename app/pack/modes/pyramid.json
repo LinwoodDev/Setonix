@@ -3,7 +3,7 @@
   "players": { "min": 1, "max": 1 },
   "libraries": ["summary.luau", "deck.luau", "cards.luau"],
   "preview": "textures/games/pyramid.png",
-  "tables": { "": {} },
+  "tables": { "": { "background": "core:felt" } },
   "markers": {
     "selection": [{ "type": "corners", "color": "#FFBD4F" }],
     "move": [{ "type": "border", "color": "#49E1B7", "scale": 0.96 }]

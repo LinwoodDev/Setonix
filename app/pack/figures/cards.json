@@ -10,12 +10,12 @@
     "top": [
       { "source": [7, 4], "sourceSize": [1, 1], "offset": [7, 3], "size": [18, 26] },
       { "source": [8, 4], "sourceSize": [16, 10], "offset": [7, 5], "size": [10, 7] },
-      { "source": [8, 16], "sourceSize": [16, 13], "offset": [17, 5], "size": [8, 7] }
+      { "source": [8, 16], "sourceSize": [16, 13], "offset": [18, 5], "size": [7, 7] }
     ],
     "bottom": [
       { "source": [7, 4], "sourceSize": [1, 1], "offset": [7, 3], "size": [18, 26] },
       { "source": [8, 4], "sourceSize": [16, 10], "offset": [7, 20], "size": [10, 7] },
-      { "source": [8, 16], "sourceSize": [16, 13], "offset": [17, 20], "size": [8, 7] }
+      { "source": [8, 16], "sourceSize": [16, 13], "offset": [18, 20], "size": [7, 7] }
     ],
     "right": [
       { "source": [7, 4], "sourceSize": [1, 1], "offset": [7, 3], "size": [18, 26] },

@@ -1,7 +1,7 @@
 import 'package:flame/components.dart';
 import 'package:flame/extensions.dart';
 import 'package:flame_bloc/flame_bloc.dart';
-import 'package:flutter/widgets.dart' show WidgetsBinding, MediaQuery;
+import 'package:flutter/widgets.dart' show Curves, WidgetsBinding, MediaQuery;
 import 'package:setonix/bloc/world/bloc.dart';
 import 'package:setonix/bloc/world/state.dart';
 import 'package:setonix/board/cell.dart';
@@ -18,6 +18,22 @@ class BoardGrid extends PositionComponent
   final Vector2 cellSize;
   static const _padding = 3.0;
   Rect? _lastViewport;
+  Rect? _startBounds;
+  double _progress = 1;
+  static const _transitionSeconds = 0.22;
+
+  Rect? get stackBounds => _interpolateBounds(layout?.bounds);
+
+  Rect? _interpolateBounds(Rect? target) {
+    if (_progress == 1 || target == null) return target;
+    return Rect.lerp(
+      _startBounds,
+      target,
+      Curves.easeOutCubic.transform(_progress),
+    );
+  }
+
+  Size? _stackViewport;
   GameTable? _layoutTable;
   StackedCellMergeStrategy? _stacks;
   StackLayout? _layout, _renderedLayout;
@@ -25,17 +41,18 @@ class BoardGrid extends PositionComponent
 
   BoardGrid({required this.cellSize});
 
-  bool get animateCards =>
-      layout != null &&
-      !(game.buildContext
-              ?.getInheritedWidgetOfExactType<MediaQuery>()
-              ?.data
-              .disableAnimations ??
-          WidgetsBinding
-              .instance
-              .platformDispatcher
-              .accessibilityFeatures
-              .disableAnimations);
+  bool get animateCards => layout != null && !_disableAnimations;
+
+  bool get _disableAnimations =>
+      game.buildContext
+          ?.getInheritedWidgetOfExactType<MediaQuery>()
+          ?.data
+          .disableAnimations ??
+      WidgetsBinding
+          .instance
+          .platformDispatcher
+          .accessibilityFeatures
+          .disableAnimations;
 
   final _origins = <VectorDefinition, ({GameObject card, Vector2 point})>{};
   double _remaining = 0;
@@ -80,11 +97,26 @@ class BoardGrid extends PositionComponent
   StackLayout? get layout {
     final stacks = game.hints?.stacks;
     final table = game.bloc.state.table;
-    if (_stacks != stacks || !identical(table, _layoutTable)) {
+    final viewport = stacks == null ? null : game.stackViewport;
+    if (_stacks != stacks ||
+        !identical(table, _layoutTable) ||
+        viewport != _stackViewport) {
+      _stackViewport = viewport;
       if (_stacks != stacks) _origins.clear();
       _layoutTable = table;
       _stacks = stacks;
-      _layout = StackLayout.build(table, stacks, cellSize.toSize());
+      final previous = _interpolateBounds(_layout?.bounds);
+      final sameStrategy = _layout?.strategy == stacks;
+      _layout = StackLayout.build(
+        table,
+        stacks,
+        cellSize.toSize(),
+        viewport: viewport,
+      );
+      if (previous != null && previous != _layout?.bounds) {
+        _startBounds = previous;
+        _progress = sameStrategy && !_disableAnimations ? 0 : 1;
+      }
     }
     return _layout;
   }
@@ -149,9 +181,10 @@ class BoardGrid extends PositionComponent
     if (_renderedLayout?.strategy.startEdge != stacks?.strategy.startEdge) {
       removeAll(children.whereType<GameCell>());
     }
+    final changed = !identical(_renderedLayout, stacks);
     _renderedLayout = stacks;
     if (stacks != null) {
-      _updateStacks(stacks);
+      if (changed) _updateStacks(stacks);
       _lastViewport = viewport;
       return;
     }
@@ -201,6 +234,11 @@ class BoardGrid extends PositionComponent
   @override
   void update(double dt) {
     super.update(dt);
+    if (_progress < 1) {
+      _progress = animateCards
+          ? (_progress + dt / _transitionSeconds).clamp(0.0, 1.0)
+          : 1;
+    }
     if (_origins.isNotEmpty && ((_remaining -= dt) <= 0 || !animateCards)) {
       _origins.clear();
     }

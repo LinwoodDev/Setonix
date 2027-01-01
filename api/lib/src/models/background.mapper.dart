@@ -42,6 +42,21 @@ class BackgroundDefinitionMapper extends ClassMapperBase<BackgroundDefinition> {
   static const Field<BackgroundDefinition, String> _f$texture = Field(
     'texture',
     _$texture,
+    opt: true,
+    def: '',
+  );
+  static List<String> _$colors(BackgroundDefinition v) => v.colors;
+  static const Field<BackgroundDefinition, List<String>> _f$colors = Field(
+    'colors',
+    _$colors,
+    opt: true,
+    def: const [],
+  );
+  static String? _$dividerColor(BackgroundDefinition v) => v.dividerColor;
+  static const Field<BackgroundDefinition, String> _f$dividerColor = Field(
+    'dividerColor',
+    _$dividerColor,
+    opt: true,
   );
   static int _$priority(BackgroundDefinition v) => v.priority;
   static const Field<BackgroundDefinition, int> _f$priority = Field(
@@ -56,6 +71,8 @@ class BackgroundDefinitionMapper extends ClassMapperBase<BackgroundDefinition> {
     #offset: _f$offset,
     #size: _f$size,
     #texture: _f$texture,
+    #colors: _f$colors,
+    #dividerColor: _f$dividerColor,
     #priority: _f$priority,
   };
 
@@ -64,6 +81,8 @@ class BackgroundDefinitionMapper extends ClassMapperBase<BackgroundDefinition> {
       offset: data.dec(_f$offset),
       size: data.dec(_f$size),
       texture: data.dec(_f$texture),
+      colors: data.dec(_f$colors),
+      dividerColor: data.dec(_f$dividerColor),
       priority: data.dec(_f$priority),
     );
   }
@@ -145,11 +164,14 @@ abstract class BackgroundDefinitionCopyWith<
   VectorDefinitionCopyWith<$R, VectorDefinition, VectorDefinition> get offset;
   @override
   VectorDefinitionCopyWith<$R, VectorDefinition, VectorDefinition>? get size;
+  ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>> get colors;
   @override
   $R call({
     VectorDefinition? offset,
     VectorDefinition? size,
     String? texture,
+    List<String>? colors,
+    String? dividerColor,
     int? priority,
   });
   BackgroundDefinitionCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
@@ -173,16 +195,27 @@ class _BackgroundDefinitionCopyWithImpl<$R, $Out>
   VectorDefinitionCopyWith<$R, VectorDefinition, VectorDefinition>? get size =>
       $value.size?.copyWith.$chain((v) => call(size: v));
   @override
+  ListCopyWith<$R, String, ObjectCopyWith<$R, String, String>> get colors =>
+      ListCopyWith(
+        $value.colors,
+        (v, t) => ObjectCopyWith(v, $identity, t),
+        (v) => call(colors: v),
+      );
+  @override
   $R call({
     VectorDefinition? offset,
     Object? size = $none,
     String? texture,
+    List<String>? colors,
+    Object? dividerColor = $none,
     int? priority,
   }) => $apply(
     FieldCopyWithData({
       if (offset != null) #offset: offset,
       if (size != $none) #size: size,
       if (texture != null) #texture: texture,
+      if (colors != null) #colors: colors,
+      if (dividerColor != $none) #dividerColor: dividerColor,
       if (priority != null) #priority: priority,
     }),
   );
@@ -191,6 +224,8 @@ class _BackgroundDefinitionCopyWithImpl<$R, $Out>
     offset: data.get(#offset, or: $value.offset),
     size: data.get(#size, or: $value.size),
     texture: data.get(#texture, or: $value.texture),
+    colors: data.get(#colors, or: $value.colors),
+    dividerColor: data.get(#dividerColor, or: $value.dividerColor),
     priority: data.get(#priority, or: $value.priority),
   );
 

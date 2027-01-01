@@ -6,11 +6,13 @@ import 'package:flutter/rendering.dart';
 import 'package:setonix/bloc/world/bloc.dart';
 import 'package:setonix/bloc/world/state.dart';
 import 'package:setonix/board/grid.dart';
-import 'package:setonix_api/setonix_api.dart';
+import 'package:setonix/helpers/pack_color.dart';
 
 class GameBoardBackground extends PositionComponent
     with FlameBlocListenable<WorldBloc, ClientWorldState> {
-  static const felt = Color(0xFF103E38);
+  Color? _fill, _dividerColor;
+  RadialGradient? _gradient;
+  int _revision = 0;
   Sprite? _sprite;
   bool _isDirty = true;
   late final BoardGrid grid;
@@ -46,37 +48,19 @@ class GameBoardBackground extends PositionComponent
   @override
   void render(Canvas canvas) {
     final layout = grid.layout;
-    if (layout != null && grid.game.usesFelt) {
-      // The rectangular grid would suggest drop targets between exposed cards.
-      final rect = layout.bounds.shift(-position.toOffset());
+    final view = grid.game.camera.visibleWorldRect;
+    final rect = (grid.game.boardBounds ?? view).shift(-position.toOffset());
+    final fill = _fill;
+    if (fill != null) {
       canvas.drawRect(
-        grid.game.camera.visibleWorldRect.shift(-position.toOffset()),
+        view.shift(-position.toOffset()),
         Paint()
-          ..shader = const RadialGradient(
-            colors: [Color(0xFF19564A), felt],
-            radius: 0.5,
-          ).createShader(rect),
+          ..color = fill
+          ..shader = _gradient?.createShader(rect),
       );
-      final divider = layout.headerDivider;
-      if (divider != null) {
-        final x = divider - position.x;
-        final y = divider - position.y;
-        canvas.drawLine(
-          layout.horizontal
-              ? Offset(x, rect.top + 16)
-              : Offset(rect.left + 16, y),
-          layout.horizontal
-              ? Offset(x, rect.bottom - 16)
-              : Offset(rect.right - 16, y),
-          Paint()
-            ..color = const Color(0x50CAE5CD)
-            ..strokeWidth = 1.5,
-        );
-      }
-      return;
     }
     final sprite = _sprite;
-    if (sprite == null) {
+    if (sprite == null && fill == null) {
       final colors = bloc.state.colorScheme;
       canvas.drawRect(size.toRect(), Paint()..color = colors.surfaceContainer);
       final gridPaint = Paint()
@@ -88,15 +72,14 @@ class GameBoardBackground extends PositionComponent
       for (var y = 0.0; y <= size.y; y += grid.cellSize.y) {
         canvas.drawLine(Offset(0, y), Offset(size.x, y), gridPaint);
       }
-    } else {
+    } else if (sprite != null) {
       final scale = sprite.image.width / grid.cellSize.x;
-      var rect = size.toRect();
+      var textureRect = size.toRect();
       if (layout != null) {
         // Fill the margins of fitted tables without sliding the pattern on pan.
-        final view = grid.game.camera.visibleWorldRect;
         final width = grid.cellSize.x;
         final height = sprite.image.height / scale;
-        rect = Rect.fromLTRB(
+        textureRect = Rect.fromLTRB(
           (view.left / width).floor() * width,
           (view.top / height).floor() * height,
           (view.right / width).ceil() * width,
@@ -105,7 +88,7 @@ class GameBoardBackground extends PositionComponent
       }
       paintImage(
         canvas: canvas,
-        rect: rect,
+        rect: textureRect,
         image: sprite.image,
         repeat: ImageRepeat.repeat,
         scale: scale,
@@ -113,34 +96,57 @@ class GameBoardBackground extends PositionComponent
         filterQuality: FilterQuality.none,
       );
     }
-  }
 
-  Future<Sprite?> _loadSprite(
-    ClientWorldState state,
-    PackItem<BackgroundDefinition>? item,
-  ) {
-    if (item == null) return Future.value(null);
-    return state.assetManager.loadSprite(item.item.texture, item.namespace);
+    final divider = layout?.headerDivider;
+    final color = _dividerColor;
+    if (divider != null && color != null) {
+      final x = divider - position.x;
+      final y = divider - position.y;
+      canvas.drawLine(
+        layout!.horizontal
+            ? Offset(x, rect.top + 16)
+            : Offset(rect.left + 16, y),
+        layout.horizontal
+            ? Offset(x, rect.bottom - 16)
+            : Offset(rect.right - 16, y),
+        Paint()
+          ..color = color
+          ..strokeWidth = 1.5,
+      );
+    }
   }
 
   Future<void> updateBackground(ClientWorldState state) async {
-    final backgroundLocation = state.table.background;
-    final background =
-        await _loadSprite(
-          state,
-          backgroundLocation == null
-              ? null
-              : state.assetManager.getBackgroundItem(backgroundLocation),
-        ) ??
-        await _loadSprite(
-          state,
-          state.packs
-              .map(
-                (pack) => pack.value.getBackgroundItems(pack.key).firstOrNull,
-              )
-              .nonNulls
-              .firstOrNull,
-        );
-    _sprite = background;
+    final revision = ++_revision;
+    final location = state.table.background;
+    final selected = location == null
+        ? null
+        : state.assetManager.getBackgroundItem(location);
+    final candidates = [
+      ?selected,
+      ...state.packs
+          .map((pack) => pack.value.getBackgroundItems(pack.key).firstOrNull)
+          .nonNulls,
+    ];
+    for (final item in candidates) {
+      final definition = item.item;
+      final colors = definition.colors.map(parsePackColor).nonNulls.toList();
+      final sprite = definition.texture.isEmpty
+          ? null
+          : await state.assetManager.loadSprite(
+              definition.texture,
+              item.namespace,
+            );
+      if (revision != _revision) return;
+      if (sprite == null && colors.isEmpty) continue;
+      _sprite = sprite;
+      _fill = colors.firstOrNull;
+      _gradient = colors.length > 1 ? RadialGradient(colors: colors) : null;
+      _dividerColor = parsePackColor(definition.dividerColor);
+      return;
+    }
+    _sprite = null;
+    _fill = _dividerColor = null;
+    _gradient = null;
   }
 }
